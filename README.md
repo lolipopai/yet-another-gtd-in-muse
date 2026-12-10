@@ -1,18 +1,146 @@
 # gtd-dash
 
-A personal GTD (Getting Things Done) dashboard. One Node process, one SQLite
-file, no build step. Open it in a browser and run your day from it.
+A personal GTD (Getting Things Done) dashboard built to be run *with* an AI
+agent. One Node process, one SQLite file, no build step — and a board your
+Muse keeps current while you make the decisions.
 
 ![gtd-dash screenshot](docs/screenshot.png)
 
-## Live demo
-
-**[Try it in your browser](https://lolipopai.github.io/yet-another-gtd-in-muse/)** —
+**[Try the live demo](https://lolipopai.github.io/yet-another-gtd-in-muse/)** —
 no install, no account. The demo is a static build of the same app: it seeds
 generic demo data on first visit and stores everything in your browser's
 localStorage, so your changes persist across visits on that device and never
 leave it. Use the "Reset demo data" button to start over. For data that
 syncs or survives a browser reset, self-host the server version below.
+
+## Built for Muse — your agent runs the dashboard with you
+
+Most task apps fail the same way: you stop updating them, they go stale, and
+you stop trusting them. gtd-dash is designed around a different split of
+labor. **Muse maintains the board; you steer it in chat.**
+
+- **The agent tracks your commitments.** Muse watches the sources you
+  already live in — calendars, email, tracked goals — and keeps the board
+  reflecting reality: new items filed, dates corrected, finished work
+  closed out.
+- **You steer in plain language.** No forms, no drag-and-drop sessions. You
+  say what changed; the agent updates the calendar, the dash entry, and the
+  record — then confirms what it did.
+- **Every change carries its reason.** Each item has one timeline: what
+  changed, when, and the note explaining why, attached to the change itself.
+  It is an audit trail the agent writes as it works and you can read any
+  time — no separate notes to reconcile against a separate history.
+
+### Chat-driven updates
+
+The board is shared state between you and the agent, so updating it looks
+like conversation:
+
+> **You:** The Saturday makeup class moved to next week — there's a
+> performance this week.
+> **Muse:** Done. Calendar moved to Sat 13:30–15:30 next week, the dash
+> entry now shows the new date, and the change is logged on the item with
+> your reason attached. This Saturday is clear for the performance.
+
+> **You:** I sent the email to the organizer, cc'd my kid.
+> **Muse:** Logged. The item is now in Waiting For with a note recording
+> the send; I'll check for a reply on Wednesday and draft the follow-up
+> when it lands.
+
+> **You:** What's actually on my plate this week?
+> **Muse:** Three things need you: the trip booking decision (refundable
+> until Monday), the school reply (waiting on your kid's answer first),
+> and the invoice check on Friday. Everything else is waiting on other
+> people.
+
+### Ask Muse buttons
+
+In the Muse Space build, every item's detail view has an **Ask Muse**
+button. One tap copies a ready-to-send prompt naming that item —
+`About my Dash item "Book dentist appointment", I want to update:` — so you
+can jump from looking at the board to talking about a specific entry
+without re-typing its title. A global **Chat with Muse** entry does the
+same for the board as a whole.
+
+### The daily refresh loop
+
+Once a day, the agent re-reads your sources (calendars, tracked items,
+goals) and saves a fresh snapshot of the board:
+
+- Items are **upserted by headline**, so the same commitment never
+  duplicates.
+- **Your placements win.** GTD list, ordering, tags, projects, notes, and
+  timelines you set are preserved across refreshes.
+- Open items that vanish upstream are cleaned up; **Done and Archive items
+  are permanent** — the refresh never deletes or resurrects them.
+- A refresh only logs a timeline entry when it actually changes an item,
+  so the audit trail stays meaningful.
+
+### Actions API
+
+Everything the UI can do, the agent can do through the same operations:
+
+| Operation        | What it does                                              |
+|------------------|-----------------------------------------------------------|
+| Get state        | Full board: areas, GTD lists, projects, tags, counts      |
+| Create item      | File a new commitment from conversation                   |
+| Move item        | Change area, GTD list, or order — with an optional note   |
+| Add note entry   | Append a timestamped note to the item's timeline          |
+| Tag / untag      | Add or remove free-form tags                              |
+| Assign project   | Link an item to a project, or create the project          |
+| Mark done / archive / reopen | Close or revive an item, logged with its reason |
+| Get history      | Read an item's full timeline                              |
+
+The REST endpoints behind these are listed under [Data model](#data-model);
+as a Muse Space they are exposed as named actions Muse calls directly.
+
+## Why an agent + GTD
+
+GTD works when the system is trusted, and it is trusted only while it is
+current. The capture-and-review discipline that keeps it current is exactly
+the part people drop when life gets busy. An agent that already reads your
+calendar and mail can carry that maintenance load: it notices the moved
+class, the unanswered email, the deadline creeping up, and keeps the board
+honest. You keep the part that should stay human — deciding what matters,
+what to drop, and what "done" means. The dashboard becomes the shared
+surface where the agent's bookkeeping and your judgment meet.
+
+## Use it with Muse
+
+### Option A: as a Muse Space (recommended)
+
+Ask Muse to build this repo as a fullstack Space with the actions above
+and a daily refresh. Starter prompt you can paste into Muse:
+
+> Build me a GTD dashboard Space from the gtd-dash design: items grouped by
+> Areas and by GTD lists (Next Actions, Waiting For, Someday / Maybe, Done,
+> Archive), a Projects layer, free-form tags with filtering, and one
+> timeline per item where every change can carry a note explaining why.
+> Expose actions so you can operate it from chat: get state, create item,
+> move item (with optional note), add note entry, tag/untag, assign
+> project, mark done/archive/reopen, get history. Add an "Ask Muse"
+> button on every item that copies a prompt naming the item. Refresh the
+> board daily from my calendars and tracked items: upsert by headline,
+> preserve my placements, notes, and timelines, and never delete Done or
+> Archive items.
+
+Once built, updates are just conversation: "move that to Waiting For",
+"add a note that the vendor replied", "close the trip item — booked".
+
+### Option B: self-hosted API
+
+Run the server yourself (see [Quick start](#quick-start)) and connect
+Muse to it:
+
+1. Start the server on a host Muse can reach, behind your own auth or a
+   tunnel.
+2. Store the API key in Muse's Secure Vault — never paste it in chat.
+3. Point Muse at the endpoints under [Data model](#data-model). Muse can
+   then read the board, file items from conversation, and close things out
+   as you report them done.
+
+For a hosted database instead of a local SQLite file, see
+[SUPABASE.md](SUPABASE.md).
 
 ## Features
 
@@ -63,23 +191,6 @@ All data access lives in `db.js`; `server.js` is a thin Express API over it:
 - `POST /api/items/:id/tags`, `DELETE /api/items/:id/tags/:tagId`
 - `GET /api/items/:id/history`
 - `POST /api/projects`, `PATCH /api/projects/:id`, `POST /api/areas`
-
-## Using it with Muse
-
-gtd-dash was built to be driven from a Muse conversation, not just clicked:
-
-- **As a Muse Space.** Build this app as a Muse web artifact (Space) and
-  Muse can operate it through its actions — move items between lists, add
-  notes and tags, assign projects, mark things done or archive them — while
-  you watch the same board update. Chat becomes the fast input path; the
-  dashboard is the shared state.
-- **As a connected API.** Host the server (SQLite self-host, or Supabase for
-  a hosted database) and connect Muse to its API with a key stored in
-  Muse's Secure Vault. Muse can then read your board, file new items from
-  conversation, and close things out as you report them done.
-
-Either way, the per-item history timeline doubles as an audit trail: every
-change Muse or you makes is timestamped on the item itself.
 
 ## Going further: storage options
 
