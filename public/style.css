@@ -21,12 +21,14 @@ main { display:flex; gap:14px; padding:6px 20px 30px; overflow-x:auto; align-ite
 .card .detail { font-size:12px; color:var(--muted); margin-top:2px; }
 .card .row { display:flex; justify-content:space-between; align-items:center; margin-top:6px; }
 .card .moves button { padding:2px 7px; font-size:12px; }
-.note-dot { color:var(--accent); font-size:11px; }
+.note-dot { color:var(--accent); font-size:11px; white-space:nowrap; }
 #drawer { position:fixed; top:0; right:0; width:min(380px, 92vw); height:100%; background:#fff; border-left:1px solid var(--line); padding:18px; overflow-y:auto; box-shadow:-8px 0 24px rgba(0,0,0,.08); }
 #drawer-close { float:right; font-size:18px; }
 #drawer label { display:block; margin:12px 0 4px; font-size:13px; color:var(--muted); }
 #drawer select, #drawer textarea, #drawer input { width:100%; margin-top:4px; }
 #d-actions { display:flex; gap:6px; margin:10px 0; flex-wrap:wrap; }
-#d-history { list-style:none; padding:0; font-size:12px; }
-#d-history li { border-bottom:1px solid var(--line); padding:6px 0; }
-#d-history time { color:var(--muted); display:block; }
+.chip.date { background:#fef3c7; color:#92400e; }
+#d-timeline { list-style:none; padding:0; font-size:12px; }
+#d-timeline li { border-bottom:1px solid var(--line); padding:6px 0; }
+#d-timeline time { color:var(--muted); display:block; }
+#d-timeline .entry-note { margin-top:3px; padding:5px 8px; background:#eef2ff; border-radius:6px; color:#3730a3; }

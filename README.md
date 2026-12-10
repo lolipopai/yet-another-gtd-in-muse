@@ -85,11 +85,12 @@ Everything the UI can do, the agent can do through the same operations:
 | Get state        | Full board: areas, GTD lists, projects, tags, counts      |
 | Create item      | File a new commitment from conversation                   |
 | Move item        | Change area, GTD list, or order — with an optional note   |
+| Set date         | Change an item's date, logged with from/to and its reason |
 | Add note entry   | Append a timestamped note to the item's timeline          |
 | Tag / untag      | Add or remove free-form tags                              |
 | Assign project   | Link an item to a project, or create the project          |
 | Mark done / archive / reopen | Close or revive an item, logged with its reason |
-| Get history      | Read an item's full timeline                              |
+| Get timeline     | Read an item's full timeline                              |
 
 The REST endpoints behind these are listed under [Data model](#data-model);
 as a Muse Space they are exposed as named actions Muse calls directly.
@@ -117,8 +118,8 @@ and a daily refresh. Starter prompt you can paste into Muse:
 > Archive), a Projects layer, free-form tags with filtering, and one
 > timeline per item where every change can carry a note explaining why.
 > Expose actions so you can operate it from chat: get state, create item,
-> move item (with optional note), add note entry, tag/untag, assign
-> project, mark done/archive/reopen, get history. Add an "Ask Muse"
+> move item (with optional note), set date (with optional note), add note
+> entry, tag/untag, assign project, mark done/archive/reopen, get timeline. Add an "Ask Muse"
 > button on every item that copies a prompt naming the item. Refresh the
 > board daily from my calendars and tracked items: upsert by headline,
 > preserve my placements, notes, and timelines, and never delete Done or
@@ -149,11 +150,16 @@ For a hosted database instead of a local SQLite file, see
 - **Projects**: outcomes that need multiple actions. Items link to a project;
   the Projects view shows each project's items and status.
 - **Tags**: multiple free-form tags per item, with one-click tag filtering.
-- **Notes**: an editable free-text note on every item.
-- **History**: every item carries a timestamped timeline — created, moved,
-  note edited, tags changed, project assigned, done / archived / reopened.
+- **One timeline per item**: every change — created, moved, date changed,
+  tags changed, project assigned, done / archived / reopened — is a
+  timestamped entry, and each change can carry a note explaining why. A
+  pure note is just an entry of its own. Notes are append-only, never
+  overwritten, so "what changed and why" is always one list to read.
+- **Dates**: items can carry a date; changing it logs a `date_changed`
+  entry with the old and new dates.
 - **Move controls**: reorder within a list (↑/↓), switch area or GTD list,
-  Mark done / Archive / Reopen.
+  Mark done / Archive / Reopen — each with an optional note that attaches
+  to the change.
 - **Closed items are permanent**: Done and Archive items leave the open
   counts and are never deleted by the app.
 
@@ -178,19 +184,40 @@ SQLite tables (see `schema.sql`):
 |-------------|----------------------------------------------------------------|
 | `areas`     | Life areas items belong to                                     |
 | `projects`  | GTD projects: name, status (active/done/archived), note        |
-| `items`     | Tasks: headline, detail, area, GTD list, project, note, order  |
+| `items`     | Tasks: headline, detail, area, GTD list, project, date, order  |
 | `tags` / `item_tags` | Free-form tags, many-to-many with items               |
-| `history`   | Append-only per-item event log (the timeline)                  |
+| `timeline`  | Append-only per-item entries: `entry_type`, `detail` (what changed), `note` (why) |
 
-All data access lives in `db.js`; `server.js` is a thin Express API over it:
+Timeline entry types: `created`, `moved`, `date_changed`, `tag_added`,
+`tag_removed`, `project_assigned`, `project_status`, `done`, `archived`,
+`reopened`, `edited`, and `note` (a pure note with no change). Items have
+no note column — a note lives on the entry it explains, or as its own
+`note` entry. `has_notes` in the API state means the item has at least one
+entry carrying note text.
+
+All data access lives in `db.js`; `server.js` is a thin Express API over it.
+Every mutating endpoint accepts an optional `note` that is stored on the
+timeline entry the change produces:
 
 - `GET /api/state` — everything the UI needs in one call
-- `POST /api/items`, `PATCH /api/items/:id` (headline, detail, note, area,
-  GTD list, project — every change logs history)
+- `POST /api/items`, `PATCH /api/items/:id` (headline, detail, area, GTD
+  list, project, date — every change logs a timeline entry; a `note` with
+  no other change appends a note entry)
 - `POST /api/items/:id/move` — reorder up/down
+- `POST /api/items/:id/notes` — append a note entry
+- `PATCH /api/items/:id/date` — set/clear the date (`YYYY-MM-DD` or null)
 - `POST /api/items/:id/tags`, `DELETE /api/items/:id/tags/:tagId`
-- `GET /api/items/:id/history`
-- `POST /api/projects`, `PATCH /api/projects/:id`, `POST /api/areas`
+- `GET /api/items/:id/timeline` — entries, newest first
+  (`/history` remains as an alias)
+- `POST /api/projects`, `PATCH /api/projects/:id` (a status change logs a
+  `project_status` entry on every item in the project), `POST /api/areas`
+
+**Upgrading an older database**: databases from before the unified
+timeline (an `items.note` column plus a `history` table) are migrated
+automatically on server start — history rows become timeline entries with
+mapped types, and each item's old note becomes a `note` entry. The static
+demo uses a versioned localStorage key (`gtd-dash-demo-v2`); older demo
+data is simply replaced by a fresh seed.
 
 ## Going further: storage options
 

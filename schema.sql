@@ -1,4 +1,8 @@
 -- gtd-dash schema (SQLite). Applied automatically on server start.
+-- Unified-timeline model: each item has ONE timeline; every entry is a
+-- change plus an optional note explaining it. There is no separate note
+-- field on items. db.js migrates pre-timeline databases (items.note +
+-- history table) on startup.
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 
@@ -23,7 +27,7 @@ CREATE TABLE IF NOT EXISTS items (
   area_id    INTEGER REFERENCES areas(id),
   gtd_list   TEXT NOT NULL DEFAULT 'next',     -- next | waiting | someday | done | archive
   project_id INTEGER REFERENCES projects(id),
-  note       TEXT NOT NULL DEFAULT '',
+  date       TEXT,                             -- optional YYYY-MM-DD
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -41,15 +45,20 @@ CREATE TABLE IF NOT EXISTS item_tags (
   PRIMARY KEY (item_id, tag_id)
 );
 
--- Append-only per-item activity timeline.
-CREATE TABLE IF NOT EXISTS history (
+-- The item timeline: append-only. One row per change; `note` carries the
+-- optional explanation attached to that change. A row with
+-- entry_type = 'note' is a pure note (no change).
+CREATE TABLE IF NOT EXISTS timeline (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   item_id    INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-  event_type TEXT NOT NULL,  -- created | moved | note | tag | project | done | archive | reopened | edited
-  detail     TEXT NOT NULL DEFAULT '',
+  entry_type TEXT NOT NULL,  -- created | moved | date_changed | tag_added | tag_removed
+                             -- | project_assigned | project_status | done | archived
+                             -- | reopened | edited | note
+  detail     TEXT NOT NULL DEFAULT '',  -- what changed, e.g. "Date: 2026-12-12 -> 2026-12-19"
+  note       TEXT NOT NULL DEFAULT '',  -- optional explanation attached to the change
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE INDEX IF NOT EXISTS idx_items_area  ON items(area_id, sort_order);
-CREATE INDEX IF NOT EXISTS idx_items_gtd   ON items(gtd_list, sort_order);
-CREATE INDEX IF NOT EXISTS idx_history_item ON history(item_id, id);
+CREATE INDEX IF NOT EXISTS idx_items_area    ON items(area_id, sort_order);
+CREATE INDEX IF NOT EXISTS idx_items_gtd     ON items(gtd_list, sort_order);
+CREATE INDEX IF NOT EXISTS idx_timeline_item ON timeline(item_id, id);

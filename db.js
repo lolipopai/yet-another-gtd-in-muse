@@ -1,6 +1,12 @@
 // Data layer for gtd-dash. SQLite via Node's built-in node:sqlite (Node >= 22.5).
 // To move to Supabase/Postgres later, reimplement the functions in this file
 // against the Supabase client or pg — the API surface in server.js stays the same.
+//
+// Unified-timeline model: each item has ONE append-only timeline. Every
+// entry is a change (created, moved, date_changed, tag_added, ...) plus an
+// optional note explaining it. A pure note is an entry of type 'note'.
+// Mutating functions accept an optional `note` that is stored on the
+// entry they produce. Notes are never overwritten.
 const { DatabaseSync } = require('node:sqlite');
 const fs = require('fs');
 const path = require('path');
@@ -8,13 +14,66 @@ const path = require('path');
 const DB_PATH = process.env.GTD_DB || path.join(__dirname, 'gtd.db');
 const db = new DatabaseSync(DB_PATH);
 db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+migrate();
 
 const GTD_LISTS = ['next', 'waiting', 'someday', 'done', 'archive'];
 const CLOSED = new Set(['done', 'archive']);
 
-function logHistory(itemId, eventType, detail = '') {
-  db.prepare('INSERT INTO history (item_id, event_type, detail) VALUES (?, ?, ?)')
-    .run(itemId, eventType, detail);
+// --- Migration from the pre-timeline schema (items.note + history table) ---
+function migrate() {
+  // FK enforcement off during migration: rebuilding items would otherwise
+  // cascade-delete the timeline rows that reference it.
+  db.exec('PRAGMA foreign_keys = OFF');
+  const cols = db.prepare("PRAGMA table_info(items)").all().map(c => c.name);
+  const hasHistory = db.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='history'").get();
+
+  if (hasHistory) {
+    // Copy history rows into timeline, mapping old event types.
+    const rows = db.prepare('SELECT * FROM history ORDER BY id').all();
+    const ins = db.prepare(
+      'INSERT INTO timeline (item_id, entry_type, detail, note, created_at) VALUES (?, ?, ?, ?, ?)');
+    for (const r of rows) {
+      let type = r.event_type;
+      if (type === 'tag') type = r.detail.startsWith('Tag removed') ? 'tag_removed' : 'tag_added';
+      else if (type === 'project') type = 'project_assigned';
+      else if (type === 'archive') type = 'archived';
+      ins.run(r.item_id, type, r.detail, '', r.created_at);
+    }
+    db.exec('DROP TABLE history');
+  }
+
+  if (cols.includes('note')) {
+    // Turn each item's old single note into a note entry, then rebuild the
+    // items table without the note column (and with date).
+    const noted = db.prepare("SELECT id, note FROM items WHERE note <> ''").all();
+    const ins = db.prepare(
+      "INSERT INTO timeline (item_id, entry_type, detail, note) VALUES (?, 'note', '', ?)");
+    for (const r of noted) ins.run(r.id, r.note);
+    db.exec(`
+      CREATE TABLE items_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, headline TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '', area_id INTEGER REFERENCES areas(id),
+        gtd_list TEXT NOT NULL DEFAULT 'next', project_id INTEGER REFERENCES projects(id),
+        date TEXT, sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')), closed_at TEXT);
+      INSERT INTO items_new (id, headline, detail, area_id, gtd_list, project_id, sort_order, created_at, updated_at, closed_at)
+        SELECT id, headline, detail, area_id, gtd_list, project_id, sort_order, created_at, updated_at, closed_at FROM items;
+      DROP TABLE items;
+      ALTER TABLE items_new RENAME TO items;
+      CREATE INDEX IF NOT EXISTS idx_items_area ON items(area_id, sort_order);
+      CREATE INDEX IF NOT EXISTS idx_items_gtd ON items(gtd_list, sort_order);
+    `);
+  } else if (!cols.includes('date')) {
+    db.exec('ALTER TABLE items ADD COLUMN date TEXT');
+  }
+  db.exec('PRAGMA foreign_keys = ON');
+}
+
+function logEntry(itemId, entryType, detail = '', note = '') {
+  db.prepare('INSERT INTO timeline (item_id, entry_type, detail, note) VALUES (?, ?, ?, ?)')
+    .run(itemId, entryType, detail, note || '');
 }
 
 function itemWithTags(row) {
@@ -22,7 +81,10 @@ function itemWithTags(row) {
   const tags = db.prepare(
     `SELECT t.id, t.name FROM tags t JOIN item_tags it ON it.tag_id = t.id
      WHERE it.item_id = ? ORDER BY t.name`).all(row.id);
-  return { ...row, tags };
+  const hasNotes = db.prepare(
+    `SELECT 1 FROM timeline WHERE item_id = ? AND (entry_type = 'note' OR note <> '') LIMIT 1`)
+    .get(row.id) != null;
+  return { ...row, tags, has_notes: hasNotes };
 }
 
 function getState() {
@@ -41,66 +103,97 @@ function getState() {
   };
 }
 
-function createItem({ headline, detail = '', area_id = null, gtd_list = 'next', project_id = null }) {
+function checkDate(date) {
+  if (date == null || date === '') return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`invalid date: ${date} (want YYYY-MM-DD)`);
+  return date;
+}
+
+function createItem({ headline, detail = '', area_id = null, gtd_list = 'next', project_id = null, date = null, note = '' }) {
   if (!headline || !headline.trim()) throw new Error('headline is required');
   if (!GTD_LISTS.includes(gtd_list)) throw new Error(`invalid gtd_list: ${gtd_list}`);
+  date = checkDate(date);
   const max = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM items WHERE area_id IS ?').get(area_id).m;
   const info = db.prepare(
-    `INSERT INTO items (headline, detail, area_id, gtd_list, project_id, sort_order)
-     VALUES (?, ?, ?, ?, ?, ?)`).run(headline.trim(), detail, area_id, gtd_list, project_id, max + 1);
-  logHistory(info.lastInsertRowid, 'created', `Created in ${gtd_list}`);
+    `INSERT INTO items (headline, detail, area_id, gtd_list, project_id, date, sort_order)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`).run(headline.trim(), detail, area_id, gtd_list, project_id, date, max + 1);
+  logEntry(info.lastInsertRowid, 'created', `Created in ${gtd_list}${date ? ` for ${date}` : ''}`, note);
   return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(info.lastInsertRowid));
 }
 
-// Generic patch: headline, detail, note, area_id, gtd_list, project_id.
-// Every change writes a history entry; done/archive set closed_at, reopening clears it.
+// Generic patch: headline, detail, area_id, gtd_list, project_id, date.
+// `patch.note` is explanation text attached to every timeline entry this
+// patch produces; if the patch changes nothing else, it becomes a pure
+// note entry. Done/archive set closed_at; reopening clears it.
 function updateItem(id, patch) {
   const item = db.prepare('SELECT * FROM items WHERE id = ?').get(id);
   if (!item) throw new Error('item not found');
+  const note = patch.note || '';
   const sets = [], vals = [];
   const set = (col, v) => { sets.push(`${col} = ?`); vals.push(v); };
+  let entries = 0;
+  const log = (type, detail) => { logEntry(id, type, detail, note); entries++; };
 
   if (patch.headline !== undefined && patch.headline !== item.headline) {
-    set('headline', patch.headline); logHistory(id, 'edited', `Headline: "${item.headline}" -> "${patch.headline}"`);
+    set('headline', patch.headline); log('edited', `Headline: "${item.headline}" -> "${patch.headline}"`);
   }
   if (patch.detail !== undefined && patch.detail !== item.detail) {
-    set('detail', patch.detail); logHistory(id, 'edited', 'Detail updated');
+    set('detail', patch.detail); log('edited', 'Detail updated');
   }
-  if (patch.note !== undefined && patch.note !== item.note) {
-    set('note', patch.note); logHistory(id, 'note', patch.note ? 'Note updated' : 'Note cleared');
+  if (patch.date !== undefined) {
+    const date = checkDate(patch.date);
+    if (date !== item.date) {
+      set('date', date);
+      log('date_changed', `Date: ${item.date ?? 'none'} -> ${date ?? 'none'}`);
+    }
   }
   if (patch.area_id !== undefined && patch.area_id !== item.area_id) {
     set('area_id', patch.area_id);
     const name = a => a == null ? 'none' : (db.prepare('SELECT name FROM areas WHERE id = ?').get(a)?.name ?? a);
-    logHistory(id, 'moved', `Area: ${name(item.area_id)} -> ${name(patch.area_id)}`);
+    log('moved', `Area: ${name(item.area_id)} -> ${name(patch.area_id)}`);
   }
   if (patch.project_id !== undefined && patch.project_id !== item.project_id) {
     set('project_id', patch.project_id);
     const name = p => p == null ? 'none' : (db.prepare('SELECT name FROM projects WHERE id = ?').get(p)?.name ?? p);
-    logHistory(id, 'project', `Project: ${name(item.project_id)} -> ${name(patch.project_id)}`);
+    log('project_assigned', `Project: ${name(item.project_id)} -> ${name(patch.project_id)}`);
   }
   if (patch.gtd_list !== undefined && patch.gtd_list !== item.gtd_list) {
     if (!GTD_LISTS.includes(patch.gtd_list)) throw new Error(`invalid gtd_list: ${patch.gtd_list}`);
     set('gtd_list', patch.gtd_list);
     if (CLOSED.has(patch.gtd_list)) {
       set('closed_at', new Date().toISOString());
-      logHistory(id, patch.gtd_list === 'done' ? 'done' : 'archive', `Moved to ${patch.gtd_list}`);
+      log(patch.gtd_list === 'done' ? 'done' : 'archived', `Moved to ${patch.gtd_list}`);
     } else if (CLOSED.has(item.gtd_list)) {
       set('closed_at', null);
-      logHistory(id, 'reopened', `Reopened to ${patch.gtd_list}`);
+      log('reopened', `Reopened to ${patch.gtd_list}`);
     } else {
-      logHistory(id, 'moved', `GTD list: ${item.gtd_list} -> ${patch.gtd_list}`);
+      log('moved', `GTD list: ${item.gtd_list} -> ${patch.gtd_list}`);
     }
   }
-  if (!sets.length) return itemWithTags(item);
+  if (note && !entries) logEntry(id, 'note', '', note);
+  if (!sets.length) return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(id));
   set('updated_at', new Date().toISOString());
   db.prepare(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
   return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(id));
 }
 
+// Append a pure note entry (no change). Notes are never overwritten.
+function addNote(itemId, text) {
+  if (!text || !text.trim()) throw new Error('note text is required');
+  const item = db.prepare('SELECT * FROM items WHERE id = ?').get(itemId);
+  if (!item) throw new Error('item not found');
+  logEntry(itemId, 'note', '', text.trim());
+  return itemWithTags(item);
+}
+
+// Change an item's date, logging date_changed with from/to and the note.
+function setDate(itemId, date, note = '') {
+  return updateItem(itemId, { date, note });
+}
+
 // Swap sort_order with the neighbor above/below within the same area (scope=area)
 // or the same GTD list (scope=gtd).
-function moveItem(id, direction, scope = 'area') {
+function moveItem(id, direction, scope = 'area', note = '') {
   const item = db.prepare('SELECT * FROM items WHERE id = ?').get(id);
   if (!item) throw new Error('item not found');
   const col = scope === 'gtd' ? 'gtd_list' : 'area_id';
@@ -113,29 +206,30 @@ function moveItem(id, direction, scope = 'area') {
   if (!neighbor) return itemWithTags(item); // already at the edge
   db.prepare('UPDATE items SET sort_order = ? WHERE id = ?').run(neighbor.sort_order, item.id);
   db.prepare('UPDATE items SET sort_order = ? WHERE id = ?').run(item.sort_order, neighbor.id);
-  logHistory(id, 'moved', `Moved ${direction} (${scope})`);
+  logEntry(id, 'moved', `Moved ${direction} (${scope})`, note);
   return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(id));
 }
 
-function addTag(itemId, name) {
+function addTag(itemId, name, note = '') {
   name = (name || '').trim().toLowerCase();
   if (!name) throw new Error('tag name is required');
   db.prepare('INSERT OR IGNORE INTO tags (name) VALUES (?)').run(name);
   const tag = db.prepare('SELECT * FROM tags WHERE name = ?').get(name);
   const info = db.prepare('INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES (?, ?)').run(itemId, tag.id);
-  if (info.changes) logHistory(itemId, 'tag', `Tag added: ${name}`);
+  if (info.changes) logEntry(itemId, 'tag_added', `Tag added: ${name}`, note);
   return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(itemId));
 }
 
-function removeTag(itemId, tagId) {
+function removeTag(itemId, tagId, note = '') {
   const tag = db.prepare('SELECT * FROM tags WHERE id = ?').get(tagId);
   const info = db.prepare('DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?').run(itemId, tagId);
-  if (info.changes && tag) logHistory(itemId, 'tag', `Tag removed: ${tag.name}`);
+  if (info.changes && tag) logEntry(itemId, 'tag_removed', `Tag removed: ${tag.name}`, note);
   return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(itemId));
 }
 
-function getHistory(itemId) {
-  return db.prepare('SELECT * FROM history WHERE item_id = ? ORDER BY id DESC').all(itemId);
+// Timeline, newest first.
+function getTimeline(itemId) {
+  return db.prepare('SELECT * FROM timeline WHERE item_id = ? ORDER BY id DESC').all(itemId);
 }
 
 function createProject({ name, note = '' }) {
@@ -144,11 +238,20 @@ function createProject({ name, note = '' }) {
   return db.prepare('SELECT * FROM projects WHERE id = ?').get(info.lastInsertRowid);
 }
 
+// A status change logs a project_status entry on every item in the project.
 function updateProject(id, { name, status, note }) {
   const p = db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
   if (!p) throw new Error('project not found');
+  const newStatus = status ?? p.status;
   db.prepare('UPDATE projects SET name = ?, status = ?, note = ? WHERE id = ?')
-    .run(name ?? p.name, status ?? p.status, note ?? p.note, id);
+    .run(name ?? p.name, newStatus, note ?? p.note, id);
+  if (newStatus !== p.status) {
+    const items = db.prepare('SELECT id FROM items WHERE project_id = ?').all(id);
+    for (const it of items) {
+      logEntry(it.id, 'project_status',
+        `Project "${name ?? p.name}" status: ${p.status} -> ${newStatus}`, note || '');
+    }
+  }
   return db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
 }
 
@@ -161,5 +264,7 @@ function createArea(name) {
 
 module.exports = {
   db, GTD_LISTS, getState, createItem, updateItem, moveItem,
-  addTag, removeTag, getHistory, createProject, updateProject, createArea,
+  addTag, removeTag, addNote, setDate, getTimeline,
+  getHistory: getTimeline, // back-compat alias
+  createProject, updateProject, createArea,
 };

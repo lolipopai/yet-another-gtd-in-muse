@@ -1,5 +1,12 @@
 // gtd-dash frontend: vanilla JS, no build step.
 const GTD_LABELS = { next: 'Next Actions', waiting: 'Waiting For', someday: 'Someday / Maybe', done: 'Done', archive: 'Archive' };
+const ENTRY_LABELS = {
+  created: 'Created', moved: 'Moved', date_changed: 'Date changed',
+  tag_added: 'Tag added', tag_removed: 'Tag removed',
+  project_assigned: 'Project', project_status: 'Project status',
+  done: 'Done', archived: 'Archived', reopened: 'Reopened',
+  edited: 'Edited', note: 'Note',
+};
 let state = null;
 let view = 'areas';
 let tagFilter = null;
@@ -19,11 +26,21 @@ const api = async (method, url, body) => {
 async function refresh() {
   state = await api('GET', '/api/state');
   render();
+  if (openItemId) loadTimeline(openItemId);
 }
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const closed = i => i.gtd_list === 'done' || i.gtd_list === 'archive';
 const visible = i => !tagFilter || i.tags.some(t => t.name === tagFilter);
+
+// Optional explanation typed in the drawer; rides on the next change's
+// timeline entry, then clears.
+function takeChangeNote() {
+  const el = document.getElementById('d-change-note');
+  const v = el.value.trim();
+  el.value = '';
+  return v || undefined;
+}
 
 function card(item) {
   const el = document.createElement('div');
@@ -34,8 +51,9 @@ function card(item) {
     ${item.detail ? `<div class="detail">${esc(item.detail)}</div>` : ''}
     <div class="row">
       <span>${item.tags.map(t => `<span class="chip">${esc(t.name)}</span>`).join('')}
+        ${item.date ? `<span class="chip date">${esc(item.date)}</span>` : ''}
         ${closed(item) ? `<span class="chip closed">${GTD_LABELS[item.gtd_list]}</span>` : ''}
-        ${item.note ? '<span class="note-dot">● note</span>' : ''}</span>
+        ${item.has_notes ? '<span class="note-dot">● notes</span>' : ''}</span>
       <span class="moves">
         <button data-move="up" title="Move up">↑</button>
         <button data-move="down" title="Move down">↓</button>
@@ -96,56 +114,66 @@ function render() {
   if (openItemId) fillDrawer(state.items.find(i => i.id === openItemId));
 }
 
+async function loadTimeline(id) {
+  const entries = await api('GET', `/api/items/${id}/timeline`);
+  document.getElementById('d-timeline').innerHTML = entries.map(e => `
+    <li>
+      <time>${esc(e.created_at)}</time>
+      <strong>${esc(ENTRY_LABELS[e.entry_type] || e.entry_type)}</strong>
+      ${e.detail ? `<span>${esc(e.detail)}</span>` : ''}
+      ${e.note ? `<div class="entry-note">${esc(e.note)}</div>` : ''}
+    </li>`).join('');
+}
+
 async function openDrawer(id) {
   openItemId = id;
   document.getElementById('drawer').hidden = false;
   fillDrawer(state.items.find(i => i.id === id));
-  const hist = await api('GET', `/api/items/${id}/history`);
-  document.getElementById('d-history').innerHTML = hist.map(h =>
-    `<li><time>${esc(h.created_at)}</time><strong>${esc(h.event_type)}</strong> ${esc(h.detail)}</li>`).join('');
+  loadTimeline(id);
 }
 
 function fillDrawer(item) {
   if (!item) return;
   document.getElementById('d-headline').textContent = item.headline;
   document.getElementById('d-meta').textContent =
-    `Created ${item.created_at}${item.closed_at ? ' · closed ' + item.closed_at : ''}`;
+    `Created ${item.created_at}${item.date ? ' · date ' + item.date : ''}${item.closed_at ? ' · closed ' + item.closed_at : ''}`;
   const actions = document.getElementById('d-actions');
   actions.innerHTML = '';
   const mk = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; actions.appendChild(b); };
   if (!closed(item)) {
-    mk('Mark done', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'done' }); refresh(); });
-    mk('Archive', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'archive' }); refresh(); });
+    mk('Mark done', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'done', note: takeChangeNote() }); refresh(); });
+    mk('Archive', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'archive', note: takeChangeNote() }); refresh(); });
   } else {
-    mk('Reopen', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'next' }); refresh(); });
+    mk('Reopen', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'next', note: takeChangeNote() }); refresh(); });
   }
   const gtd = document.getElementById('d-gtd');
   gtd.innerHTML = Object.entries(GTD_LABELS).map(([k, l]) => `<option value="${k}" ${k === item.gtd_list ? 'selected' : ''}>${l}</option>`).join('');
-  gtd.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: gtd.value }); refresh(); };
+  gtd.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: gtd.value, note: takeChangeNote() }); refresh(); };
 
   const area = document.getElementById('d-area');
   area.innerHTML = state.areas.map(a => `<option value="${a.id}" ${a.id === item.area_id ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
-  area.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { area_id: +area.value }); refresh(); };
+  area.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { area_id: +area.value, note: takeChangeNote() }); refresh(); };
 
   const proj = document.getElementById('d-project');
   proj.innerHTML = `<option value="">— none —</option>` + state.projects.map(p =>
     `<option value="${p.id}" ${p.id === item.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
-  proj.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { project_id: proj.value ? +proj.value : null }); refresh(); };
+  proj.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { project_id: proj.value ? +proj.value : null, note: takeChangeNote() }); refresh(); };
+
+  const date = document.getElementById('d-date');
+  if (document.activeElement !== date) date.value = item.date || '';
+  date.onchange = async () => {
+    await api('PATCH', `/api/items/${item.id}/date`, { date: date.value || null, note: takeChangeNote() });
+    refresh();
+  };
 
   const tags = document.getElementById('d-tags');
   tags.innerHTML = '';
   item.tags.forEach(t => {
     const c = document.createElement('span');
     c.className = 'chip'; c.textContent = t.name + ' ×'; c.title = 'Remove tag';
-    c.onclick = async () => { await api('DELETE', `/api/items/${item.id}/tags/${t.id}`); refresh(); };
+    c.onclick = async () => { await api('DELETE', `/api/items/${item.id}/tags/${t.id}`, { note: takeChangeNote() }); refresh(); };
     tags.appendChild(c);
   });
-
-  const note = document.getElementById('d-note');
-  if (document.activeElement !== note) note.value = item.note || '';
-  document.getElementById('d-save-note').onclick = async () => {
-    await api('PATCH', `/api/items/${item.id}`, { note: note.value }); refresh();
-  };
 }
 
 document.getElementById('drawer-close').onclick = () => {
@@ -154,7 +182,12 @@ document.getElementById('drawer-close').onclick = () => {
 document.getElementById('d-tag-form').onsubmit = async e => {
   e.preventDefault();
   const input = document.getElementById('d-tag-input');
-  if (input.value.trim()) { await api('POST', `/api/items/${openItemId}/tags`, { name: input.value }); input.value = ''; refresh(); }
+  if (input.value.trim()) { await api('POST', `/api/items/${openItemId}/tags`, { name: input.value, note: takeChangeNote() }); input.value = ''; refresh(); }
+};
+document.getElementById('d-note-form').onsubmit = async e => {
+  e.preventDefault();
+  const input = document.getElementById('d-note-input');
+  if (input.value.trim()) { await api('POST', `/api/items/${openItemId}/notes`, { text: input.value }); input.value = ''; refresh(); }
 };
 document.querySelectorAll('#views button').forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
 document.getElementById('add-item').onsubmit = async e => {

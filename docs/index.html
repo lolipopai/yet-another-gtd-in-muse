@@ -64,12 +64,17 @@
     <div id="d-tags"></div>
     <form id="d-tag-form"><input id="d-tag-input" placeholder="add tag + Enter"></form>
   </label>
-  <label>Notes
-    <textarea id="d-note" rows="4" placeholder="Notes for this item…"></textarea>
+  <label>Date
+    <input type="date" id="d-date">
   </label>
-  <button id="d-save-note">Save note</button>
-  <h3>History</h3>
-  <ul id="d-history"></ul>
+  <label>Note for next change (optional)
+    <input id="d-change-note" placeholder="Why is this changing? Attaches to the change…">
+  </label>
+  <label>Add a note
+    <form id="d-note-form"><input id="d-note-input" placeholder="Add a note + Enter"></form>
+  </label>
+  <h3>Timeline</h3>
+  <ul id="d-timeline"></ul>
 </aside>
 
 <script src="app.js"></script>

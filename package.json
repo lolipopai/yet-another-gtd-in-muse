@@ -1,7 +1,7 @@
 {
   "name": "gtd-dash",
   "version": "1.0.0",
-  "description": "A personal GTD dashboard: areas, GTD lists, projects, tags, notes, and per-item history. Node + SQLite, no build step.",
+  "description": "A personal GTD dashboard: areas, GTD lists, projects, tags, dates, and a unified per-item timeline where every change carries its reason. Node + SQLite, no build step.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

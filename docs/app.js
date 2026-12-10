@@ -1,16 +1,24 @@
 // gtd-dash static demo (GitHub Pages): same UI as the server version, but the
 // data layer is localStorage in the visitor's browser instead of the Express
 // API + SQLite. The store below mirrors db.js operation-for-operation — same
-// validation, same history events, same closed_at handling — so the demo
-// behaves exactly like the self-hosted app. No network calls are made.
+// validation, same unified-timeline entries (every change plus its optional
+// note), same closed_at handling — so the demo behaves exactly like the
+// self-hosted app. No network calls are made.
 const GTD_LABELS = { next: 'Next Actions', waiting: 'Waiting For', someday: 'Someday / Maybe', done: 'Done', archive: 'Archive' };
+const ENTRY_LABELS = {
+  created: 'Created', moved: 'Moved', date_changed: 'Date changed',
+  tag_added: 'Tag added', tag_removed: 'Tag removed',
+  project_assigned: 'Project', project_status: 'Project status',
+  done: 'Done', archived: 'Archived', reopened: 'Reopened',
+  edited: 'Edited', note: 'Note',
+};
 let state = null;
 let view = 'areas';
 let tagFilter = null;
 let openItemId = null;
 
 // --- localStorage store (mirrors db.js) ---
-const LS_KEY = 'gtd-dash-demo-v1';
+const LS_KEY = 'gtd-dash-demo-v2'; // v2: unified timeline (v1 data is discarded)
 const GTD_LISTS = ['next', 'waiting', 'someday', 'done', 'archive'];
 const CLOSED = new Set(['done', 'archive']);
 
@@ -18,8 +26,8 @@ const CLOSED = new Set(['done', 'archive']);
 const nowSql = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 
 function emptyDb() {
-  return { areas: [], projects: [], items: [], tags: [], item_tags: [], history: [],
-           seq: { area: 0, project: 0, item: 0, tag: 0, history: 0 } };
+  return { areas: [], projects: [], items: [], tags: [], item_tags: [], timeline: [],
+           seq: { area: 0, project: 0, item: 0, tag: 0, timeline: 0 } };
 }
 
 let db; // assigned by loadDb(); declared first because seeding writes to it
@@ -38,8 +46,8 @@ function saveDb(d = db) {
   try { localStorage.setItem(LS_KEY, JSON.stringify(d)); } catch (e) { /* demo still works in-memory */ }
 }
 
-function logHistory(itemId, eventType, detail = '') {
-  db.history.push({ id: ++db.seq.history, item_id: itemId, event_type: eventType, detail, created_at: nowSql() });
+function logEntry(itemId, entryType, detail = '', note = '') {
+  db.timeline.push({ id: ++db.seq.timeline, item_id: itemId, entry_type: entryType, detail, note: note || '', created_at: nowSql() });
 }
 
 function itemWithTags(row) {
@@ -48,7 +56,8 @@ function itemWithTags(row) {
     .map(it => db.tags.find(t => t.id === it.tag_id))
     .filter(Boolean)
     .sort((a, b) => a.name.localeCompare(b.name));
-  return { ...row, tags };
+  const has_notes = db.timeline.some(e => e.item_id === row.id && (e.entry_type === 'note' || e.note));
+  return { ...row, tags, has_notes };
 }
 
 function getState() {
@@ -67,67 +76,95 @@ function getState() {
   };
 }
 
-function createItem({ headline, detail = '', area_id = null, gtd_list = 'next', project_id = null }) {
+function checkDate(date) {
+  if (date == null || date === '') return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`invalid date: ${date} (want YYYY-MM-DD)`);
+  return date;
+}
+
+function createItem({ headline, detail = '', area_id = null, gtd_list = 'next', project_id = null, date = null, note = '' }) {
   if (!headline || !headline.trim()) throw new Error('headline is required');
   if (!GTD_LISTS.includes(gtd_list)) throw new Error(`invalid gtd_list: ${gtd_list}`);
+  date = checkDate(date);
   const max = db.items.filter(i => i.area_id === area_id).reduce((m, i) => Math.max(m, i.sort_order), 0);
   const item = {
-    id: ++db.seq.item, headline: headline.trim(), detail, area_id, gtd_list, project_id,
-    note: '', sort_order: max + 1, created_at: nowSql(), updated_at: nowSql(), closed_at: null,
+    id: ++db.seq.item, headline: headline.trim(), detail, area_id, gtd_list, project_id, date,
+    sort_order: max + 1, created_at: nowSql(), updated_at: nowSql(), closed_at: null,
   };
   db.items.push(item);
-  logHistory(item.id, 'created', `Created in ${gtd_list}`);
+  logEntry(item.id, 'created', `Created in ${gtd_list}${date ? ` for ${date}` : ''}`, note);
   return itemWithTags(item);
 }
 
-// Generic patch: headline, detail, note, area_id, gtd_list, project_id.
-// Every change writes a history entry; done/archive set closed_at, reopening clears it.
+// Generic patch: headline, detail, area_id, gtd_list, project_id, date.
+// patch.note attaches to every timeline entry this patch produces; with no
+// other change it becomes a pure note entry. Done/archive set closed_at,
+// reopening clears it.
 function updateItem(id, patch) {
   const item = db.items.find(i => i.id === id);
   if (!item) throw new Error('item not found');
-  let changed = false;
+  const note = patch.note || '';
+  let changed = false, entries = 0;
   const set = (col, v) => { item[col] = v; changed = true; };
+  const log = (type, detail) => { logEntry(id, type, detail, note); entries++; };
 
   if (patch.headline !== undefined && patch.headline !== item.headline) {
-    logHistory(id, 'edited', `Headline: "${item.headline}" -> "${patch.headline}"`); set('headline', patch.headline);
+    log('edited', `Headline: "${item.headline}" -> "${patch.headline}"`); set('headline', patch.headline);
   }
   if (patch.detail !== undefined && patch.detail !== item.detail) {
-    set('detail', patch.detail); logHistory(id, 'edited', 'Detail updated');
+    set('detail', patch.detail); log('edited', 'Detail updated');
   }
-  if (patch.note !== undefined && patch.note !== item.note) {
-    set('note', patch.note); logHistory(id, 'note', patch.note ? 'Note updated' : 'Note cleared');
+  if (patch.date !== undefined) {
+    const date = checkDate(patch.date);
+    if (date !== item.date) {
+      log('date_changed', `Date: ${item.date ?? 'none'} -> ${date ?? 'none'}`);
+      set('date', date);
+    }
   }
   if (patch.area_id !== undefined && patch.area_id !== item.area_id) {
     const name = a => a == null ? 'none' : (db.areas.find(x => x.id === a)?.name ?? a);
-    logHistory(id, 'moved', `Area: ${name(item.area_id)} -> ${name(patch.area_id)}`);
+    log('moved', `Area: ${name(item.area_id)} -> ${name(patch.area_id)}`);
     set('area_id', patch.area_id);
   }
   if (patch.project_id !== undefined && patch.project_id !== item.project_id) {
     const name = p => p == null ? 'none' : (db.projects.find(x => x.id === p)?.name ?? p);
-    logHistory(id, 'project', `Project: ${name(item.project_id)} -> ${name(patch.project_id)}`);
+    log('project_assigned', `Project: ${name(item.project_id)} -> ${name(patch.project_id)}`);
     set('project_id', patch.project_id);
   }
   if (patch.gtd_list !== undefined && patch.gtd_list !== item.gtd_list) {
     if (!GTD_LISTS.includes(patch.gtd_list)) throw new Error(`invalid gtd_list: ${patch.gtd_list}`);
     if (CLOSED.has(patch.gtd_list)) {
       set('closed_at', new Date().toISOString());
-      logHistory(id, patch.gtd_list === 'done' ? 'done' : 'archive', `Moved to ${patch.gtd_list}`);
+      log(patch.gtd_list === 'done' ? 'done' : 'archived', `Moved to ${patch.gtd_list}`);
     } else if (CLOSED.has(item.gtd_list)) {
       set('closed_at', null);
-      logHistory(id, 'reopened', `Reopened to ${patch.gtd_list}`);
+      log('reopened', `Reopened to ${patch.gtd_list}`);
     } else {
-      logHistory(id, 'moved', `GTD list: ${item.gtd_list} -> ${patch.gtd_list}`);
+      log('moved', `GTD list: ${item.gtd_list} -> ${patch.gtd_list}`);
     }
     set('gtd_list', patch.gtd_list);
   }
+  if (note && !entries) logEntry(id, 'note', '', note);
   if (!changed) return itemWithTags(item);
   item.updated_at = new Date().toISOString();
   return itemWithTags(item);
 }
 
+function addNote(itemId, text) {
+  if (!text || !text.trim()) throw new Error('note text is required');
+  const item = db.items.find(i => i.id === itemId);
+  if (!item) throw new Error('item not found');
+  logEntry(itemId, 'note', '', text.trim());
+  return itemWithTags(item);
+}
+
+function setDate(itemId, date, note = '') {
+  return updateItem(itemId, { date, note });
+}
+
 // Swap sort_order with the neighbor above/below within the same area (scope=area)
 // or the same GTD list (scope=gtd).
-function moveItem(id, direction, scope = 'area') {
+function moveItem(id, direction, scope = 'area', note = '') {
   const item = db.items.find(i => i.id === id);
   if (!item) throw new Error('item not found');
   const key = scope === 'gtd' ? 'gtd_list' : 'area_id';
@@ -137,32 +174,32 @@ function moveItem(id, direction, scope = 'area') {
   const neighbor = direction === 'up' ? siblings[idx - 1] : siblings[idx + 1];
   if (!neighbor) return itemWithTags(item); // already at the edge
   [item.sort_order, neighbor.sort_order] = [neighbor.sort_order, item.sort_order];
-  logHistory(id, 'moved', `Moved ${direction} (${scope})`);
+  logEntry(id, 'moved', `Moved ${direction} (${scope})`, note);
   return itemWithTags(item);
 }
 
-function addTag(itemId, name) {
+function addTag(itemId, name, note = '') {
   name = (name || '').trim().toLowerCase();
   if (!name) throw new Error('tag name is required');
   let tag = db.tags.find(t => t.name === name);
   if (!tag) { tag = { id: ++db.seq.tag, name }; db.tags.push(tag); }
   if (!db.item_tags.some(it => it.item_id === itemId && it.tag_id === tag.id)) {
     db.item_tags.push({ item_id: itemId, tag_id: tag.id });
-    logHistory(itemId, 'tag', `Tag added: ${name}`);
+    logEntry(itemId, 'tag_added', `Tag added: ${name}`, note);
   }
   return itemWithTags(db.items.find(i => i.id === itemId));
 }
 
-function removeTag(itemId, tagId) {
+function removeTag(itemId, tagId, note = '') {
   const tag = db.tags.find(t => t.id === tagId);
   const before = db.item_tags.length;
   db.item_tags = db.item_tags.filter(it => !(it.item_id === itemId && it.tag_id === tagId));
-  if (db.item_tags.length !== before && tag) logHistory(itemId, 'tag', `Tag removed: ${tag.name}`);
+  if (db.item_tags.length !== before && tag) logEntry(itemId, 'tag_removed', `Tag removed: ${tag.name}`, note);
   return itemWithTags(db.items.find(i => i.id === itemId));
 }
 
-function getHistory(itemId) {
-  return db.history.filter(h => h.item_id === itemId).sort((a, b) => b.id - a.id);
+function getTimeline(itemId) {
+  return db.timeline.filter(e => e.item_id === itemId).sort((a, b) => b.id - a.id);
 }
 
 function createProject({ name, note = '' }) {
@@ -175,9 +212,15 @@ function createProject({ name, note = '' }) {
 function updateProject(id, { name, status, note }) {
   const p = db.projects.find(x => x.id === id);
   if (!p) throw new Error('project not found');
+  const newStatus = status ?? p.status;
   if (name !== undefined) p.name = name;
-  if (status !== undefined) p.status = status;
   if (note !== undefined) p.note = note;
+  if (newStatus !== p.status) {
+    const old = p.status;
+    p.status = newStatus;
+    db.items.filter(i => i.project_id === id).forEach(it =>
+      logEntry(it.id, 'project_status', `Project "${p.name}" status: ${old} -> ${newStatus}`, note || ''));
+  }
   return p;
 }
 
@@ -190,7 +233,7 @@ function createArea(name) {
 }
 
 // Same generic demo data as seed.js, built through the store functions so
-// history entries exist from the start.
+// timeline entries exist from the start.
 function seedDb(fresh) {
   db = fresh;
   const personal = createArea('Personal');
@@ -203,7 +246,9 @@ function seedDb(fresh) {
     (opts.tags || []).forEach(t => addTag(item.id, t));
     return item;
   };
-  add('Book dentist appointment', { area_id: personal.id, gtd_list: 'next', tags: ['calls', 'health'] });
+  const dentist = add('Book dentist appointment', { area_id: personal.id, gtd_list: 'next', date: '2026-12-18', tags: ['calls', 'health'] });
+  setDate(dentist.id, '2026-12-21', 'Clinic only had morning slots that week; moved to the following Monday.');
+  addNote(dentist.id, 'Ask about the chipped molar while booking.');
   add('Renew library card', { area_id: personal.id, gtd_list: 'someday', tags: ['errands'] });
   add('Prepare quarterly report draft', { area_id: work.id, gtd_list: 'next', tags: ['writing'] });
   add('Waiting on vendor quote for laptops', { area_id: work.id, gtd_list: 'waiting', tags: ['waiting-on'] });
@@ -211,13 +256,13 @@ function seedDb(fresh) {
   add('Get three contractor bids', { area_id: home.id, gtd_list: 'waiting', project_id: kitchen.id });
   add('Practice Spanish 15 minutes', { area_id: personal.id, gtd_list: 'next', project_id: spanish.id, tags: ['daily'] });
   add('Fix leaky faucet', { area_id: home.id, gtd_list: 'next', tags: ['errands'] });
-  const done = add("File last month's receipts", { area_id: personal.id, gtd_list: 'next' });
-  updateItem(done.id, { gtd_list: 'done' });
+  const done = add('File last month\'s receipts', { area_id: personal.id, gtd_list: 'next' });
+  updateItem(done.id, { gtd_list: 'done', note: 'Filed with the December expenses.' });
 }
 
-// Drop-in replacement for the server's fetch-based api(): same routes, same
-// return shapes, dispatched to the local store. Results are deep-cloned so
-// the UI can never mutate the store by reference.
+// --- API shim: same routes as server.js, dispatched to the store above.
+// Returns deep clones, like JSON over HTTP, so the UI can never mutate
+// the store by reference.
 const api = async (method, url, body) => {
   let result;
   const itemMatch = url.match(/^\/api\/items\/(\d+)(\/.*)?$/);
@@ -230,10 +275,12 @@ const api = async (method, url, body) => {
     const id = +itemMatch[1], rest = itemMatch[2] || '';
     const tagMatch = rest.match(/^\/tags\/(\d+)$/);
     if (method === 'PATCH' && !rest) result = updateItem(id, body || {});
-    else if (method === 'POST' && rest === '/move') result = moveItem(id, body.direction, body.scope);
-    else if (method === 'POST' && rest === '/tags') result = addTag(id, body.name);
-    else if (method === 'DELETE' && tagMatch) result = removeTag(id, +tagMatch[1]);
-    else if (method === 'GET' && rest === '/history') result = getHistory(id);
+    else if (method === 'POST' && rest === '/move') result = moveItem(id, body.direction, body.scope, body.note);
+    else if (method === 'POST' && rest === '/notes') result = addNote(id, body.text);
+    else if (method === 'PATCH' && rest === '/date') result = setDate(id, body.date, body.note);
+    else if (method === 'POST' && rest === '/tags') result = addTag(id, body.name, body.note);
+    else if (method === 'DELETE' && tagMatch) result = removeTag(id, +tagMatch[1], body && body.note);
+    else if (method === 'GET' && (rest === '/timeline' || rest === '/history')) result = getTimeline(id);
   } else if (method === 'PATCH' && projMatch) result = updateProject(+projMatch[1], body || {});
   if (result === undefined) throw new Error(`unknown route: ${method} ${url}`);
   saveDb();
@@ -243,11 +290,21 @@ const api = async (method, url, body) => {
 async function refresh() {
   state = await api('GET', '/api/state');
   render();
+  if (openItemId) loadTimeline(openItemId);
 }
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const closed = i => i.gtd_list === 'done' || i.gtd_list === 'archive';
 const visible = i => !tagFilter || i.tags.some(t => t.name === tagFilter);
+
+// Optional explanation typed in the drawer; rides on the next change's
+// timeline entry, then clears.
+function takeChangeNote() {
+  const el = document.getElementById('d-change-note');
+  const v = el.value.trim();
+  el.value = '';
+  return v || undefined;
+}
 
 function card(item) {
   const el = document.createElement('div');
@@ -258,8 +315,9 @@ function card(item) {
     ${item.detail ? `<div class="detail">${esc(item.detail)}</div>` : ''}
     <div class="row">
       <span>${item.tags.map(t => `<span class="chip">${esc(t.name)}</span>`).join('')}
+        ${item.date ? `<span class="chip date">${esc(item.date)}</span>` : ''}
         ${closed(item) ? `<span class="chip closed">${GTD_LABELS[item.gtd_list]}</span>` : ''}
-        ${item.note ? '<span class="note-dot">● note</span>' : ''}</span>
+        ${item.has_notes ? '<span class="note-dot">● notes</span>' : ''}</span>
       <span class="moves">
         <button data-move="up" title="Move up">↑</button>
         <button data-move="down" title="Move down">↓</button>
@@ -320,56 +378,66 @@ function render() {
   if (openItemId) fillDrawer(state.items.find(i => i.id === openItemId));
 }
 
+async function loadTimeline(id) {
+  const entries = await api('GET', `/api/items/${id}/timeline`);
+  document.getElementById('d-timeline').innerHTML = entries.map(e => `
+    <li>
+      <time>${esc(e.created_at)}</time>
+      <strong>${esc(ENTRY_LABELS[e.entry_type] || e.entry_type)}</strong>
+      ${e.detail ? `<span>${esc(e.detail)}</span>` : ''}
+      ${e.note ? `<div class="entry-note">${esc(e.note)}</div>` : ''}
+    </li>`).join('');
+}
+
 async function openDrawer(id) {
   openItemId = id;
   document.getElementById('drawer').hidden = false;
   fillDrawer(state.items.find(i => i.id === id));
-  const hist = await api('GET', `/api/items/${id}/history`);
-  document.getElementById('d-history').innerHTML = hist.map(h =>
-    `<li><time>${esc(h.created_at)}</time><strong>${esc(h.event_type)}</strong> ${esc(h.detail)}</li>`).join('');
+  loadTimeline(id);
 }
 
 function fillDrawer(item) {
   if (!item) return;
   document.getElementById('d-headline').textContent = item.headline;
   document.getElementById('d-meta').textContent =
-    `Created ${item.created_at}${item.closed_at ? ' · closed ' + item.closed_at : ''}`;
+    `Created ${item.created_at}${item.date ? ' · date ' + item.date : ''}${item.closed_at ? ' · closed ' + item.closed_at : ''}`;
   const actions = document.getElementById('d-actions');
   actions.innerHTML = '';
   const mk = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; actions.appendChild(b); };
   if (!closed(item)) {
-    mk('Mark done', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'done' }); refresh(); });
-    mk('Archive', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'archive' }); refresh(); });
+    mk('Mark done', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'done', note: takeChangeNote() }); refresh(); });
+    mk('Archive', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'archive', note: takeChangeNote() }); refresh(); });
   } else {
-    mk('Reopen', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'next' }); refresh(); });
+    mk('Reopen', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'next', note: takeChangeNote() }); refresh(); });
   }
   const gtd = document.getElementById('d-gtd');
   gtd.innerHTML = Object.entries(GTD_LABELS).map(([k, l]) => `<option value="${k}" ${k === item.gtd_list ? 'selected' : ''}>${l}</option>`).join('');
-  gtd.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: gtd.value }); refresh(); };
+  gtd.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: gtd.value, note: takeChangeNote() }); refresh(); };
 
   const area = document.getElementById('d-area');
   area.innerHTML = state.areas.map(a => `<option value="${a.id}" ${a.id === item.area_id ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
-  area.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { area_id: +area.value }); refresh(); };
+  area.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { area_id: +area.value, note: takeChangeNote() }); refresh(); };
 
   const proj = document.getElementById('d-project');
   proj.innerHTML = `<option value="">— none —</option>` + state.projects.map(p =>
     `<option value="${p.id}" ${p.id === item.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
-  proj.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { project_id: proj.value ? +proj.value : null }); refresh(); };
+  proj.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { project_id: proj.value ? +proj.value : null, note: takeChangeNote() }); refresh(); };
+
+  const date = document.getElementById('d-date');
+  if (document.activeElement !== date) date.value = item.date || '';
+  date.onchange = async () => {
+    await api('PATCH', `/api/items/${item.id}/date`, { date: date.value || null, note: takeChangeNote() });
+    refresh();
+  };
 
   const tags = document.getElementById('d-tags');
   tags.innerHTML = '';
   item.tags.forEach(t => {
     const c = document.createElement('span');
     c.className = 'chip'; c.textContent = t.name + ' ×'; c.title = 'Remove tag';
-    c.onclick = async () => { await api('DELETE', `/api/items/${item.id}/tags/${t.id}`); refresh(); };
+    c.onclick = async () => { await api('DELETE', `/api/items/${item.id}/tags/${t.id}`, { note: takeChangeNote() }); refresh(); };
     tags.appendChild(c);
   });
-
-  const note = document.getElementById('d-note');
-  if (document.activeElement !== note) note.value = item.note || '';
-  document.getElementById('d-save-note').onclick = async () => {
-    await api('PATCH', `/api/items/${item.id}`, { note: note.value }); refresh();
-  };
 }
 
 document.getElementById('drawer-close').onclick = () => {
@@ -378,7 +446,12 @@ document.getElementById('drawer-close').onclick = () => {
 document.getElementById('d-tag-form').onsubmit = async e => {
   e.preventDefault();
   const input = document.getElementById('d-tag-input');
-  if (input.value.trim()) { await api('POST', `/api/items/${openItemId}/tags`, { name: input.value }); input.value = ''; refresh(); }
+  if (input.value.trim()) { await api('POST', `/api/items/${openItemId}/tags`, { name: input.value, note: takeChangeNote() }); input.value = ''; refresh(); }
+};
+document.getElementById('d-note-form').onsubmit = async e => {
+  e.preventDefault();
+  const input = document.getElementById('d-note-input');
+  if (input.value.trim()) { await api('POST', `/api/items/${openItemId}/notes`, { text: input.value }); input.value = ''; refresh(); }
 };
 document.querySelectorAll('#views button').forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
 document.getElementById('add-item').onsubmit = async e => {
@@ -393,9 +466,12 @@ document.getElementById('add-project').onsubmit = async e => {
   await api('POST', '/api/projects', { name: f.get('name') });
   e.target.reset(); refresh();
 };
+
+
 document.getElementById('reset-demo').onclick = () => {
   if (confirm('Reset the demo? Your changes in this browser will be replaced with the original demo data.')) {
     localStorage.removeItem(LS_KEY);
+    localStorage.removeItem('gtd-dash-demo-v1');
     location.reload();
   }
 };

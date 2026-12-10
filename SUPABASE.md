@@ -46,7 +46,7 @@ create table items (
   area_id    bigint references areas(id),
   gtd_list   text not null default 'next',     -- next | waiting | someday | done | archive
   project_id bigint references projects(id),
-  note       text not null default '',
+  date       text,                             -- optional YYYY-MM-DD (or use a date column)
   sort_order integer not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -64,18 +64,23 @@ create table item_tags (
   primary key (item_id, tag_id)
 );
 
--- Append-only per-item activity timeline.
-create table history (
+-- The item timeline: append-only. One row per change; `note` carries the
+-- optional explanation attached to that change. entry_type = 'note' is a
+-- pure note with no change.
+create table timeline (
   id         bigint generated always as identity primary key,
   item_id    bigint not null references items(id) on delete cascade,
-  event_type text not null,  -- created | moved | note | tag | project | done | archive | reopened | edited
-  detail     text not null default '',
+  entry_type text not null,  -- created | moved | date_changed | tag_added | tag_removed
+                             -- | project_assigned | project_status | done | archived
+                             -- | reopened | edited | note
+  detail     text not null default '',  -- what changed
+  note       text not null default '',  -- why (optional)
   created_at timestamptz not null default now()
 );
 
-create index idx_items_area   on items(area_id, sort_order);
-create index idx_items_gtd    on items(gtd_list, sort_order);
-create index idx_history_item on history(item_id, id);
+create index idx_items_area    on items(area_id, sort_order);
+create index idx_items_gtd     on items(gtd_list, sort_order);
+create index idx_timeline_item on timeline(item_id, id);
 ```
 
 Two format notes:
@@ -115,8 +120,8 @@ async function getState() {
   // ...flatten the embedded tags to {id, name} arrays, compute counts as before
 }
 
-async function logHistory(itemId, eventType, detail = '') {
-  await supabase.from('history').insert({ item_id: itemId, event_type: eventType, detail });
+async function logEntry(itemId, entryType, detail = '', note = '') {
+  await supabase.from('timeline').insert({ item_id: itemId, entry_type: entryType, detail, note });
 }
 ```
 
@@ -125,7 +130,7 @@ Watch for these translations from the SQLite code:
 - `INSERT OR IGNORE INTO tags` → `.upsert({ name }, { onConflict: 'name', ignoreDuplicates: true })`,
   then select the row.
 - `INSERT OR IGNORE INTO item_tags` → upsert with `onConflict: 'item_id,tag_id'`;
-  check whether a row was actually inserted before logging the history event
+  check whether a row was actually inserted before logging the timeline entry
   (the SQLite version logs only when `info.changes` is non-zero).
 - The neighbor lookup in `moveItem` (same area/GTD list, ordered by
   `sort_order, id`) → fetch the sibling list ordered the same way and pick the
@@ -141,9 +146,10 @@ from the current `db.js`: the queries are already standard SQL apart from the
 `lastInsertRowid` (→ `returning id`). Use the connection string from the
 Supabase dashboard (Project Settings → Database) with a connection pool.
 
-Either way, the history-logging rules stay identical: every patch that
-changes a field writes its event, done/archive set `closed_at`, reopening
-clears it.
+Either way, the timeline rules stay identical: every patch that changes a
+field writes its entry with the patch's `note` attached, done/archive set
+`closed_at`, reopening clears it, and `has_notes` is "exists a timeline row
+for the item with `entry_type = 'note'` or a non-empty `note`".
 
 ## 3. Environment variables
 
@@ -180,7 +186,7 @@ that interacts with gtd-dash depends on which key your server uses:
   alter table items enable row level security;
   create policy "personal full access" on items
     for all using (true) with check (true);
-  -- repeat for areas, projects, tags, item_tags, history
+  -- repeat for areas, projects, tags, item_tags, timeline
   ```
 
   Understand what that means: anyone who has your anon key (it ships in the
@@ -198,13 +204,15 @@ If you already have a `gtd.db` with real items:
 
 1. Create the Postgres schema (step 1).
 2. Dump each table to CSV: `sqlite3 gtd.db ".mode csv" ".headers on" "select * from items;" > items.csv`
-   (repeat for `areas`, `projects`, `tags`, `item_tags`, `history`).
+   (repeat for `areas`, `projects`, `tags`, `item_tags`, `timeline`).
 3. Import in dependency order (areas → projects → tags → items → item_tags →
-   history) via the Supabase table editor's CSV import or
+   timeline) via the Supabase table editor's CSV import or
    `\copy` in psql. Importing explicit ids is fine; afterwards reset each
    identity sequence: `select setval(pg_get_serial_sequence('items','id'), max(id)) from items;`
 4. Point the server at Supabase, restart, and confirm `/api/state` returns
    your items with counts intact.
 
-Because `history` is append-only and `item_tags` is a pure join table, the
-migration is lossless.
+Because `timeline` is append-only and `item_tags` is a pure join table, the
+migration is lossless. (Coming from a pre-timeline SQLite database? Start
+the SQLite server once first — it migrates `items.note` + `history` into
+`timeline` automatically — then dump.)
