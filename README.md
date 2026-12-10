@@ -31,6 +31,44 @@ labor. **Muse maintains the board; you steer it in chat.**
   It is an audit trail the agent writes as it works and you can read any
   time — no separate notes to reconcile against a separate history.
 
+### How the collaboration flows
+
+```mermaid
+flowchart TD
+    subgraph chat["Chat loop — you steer, Muse executes"]
+        U["You, in chat<br/>'The class moved to next Saturday'"] --> M["Muse reads the record<br/>calendar · email · dash"]
+        M --> A["Muse acts<br/>calendar updated · email drafted/sent<br/>dash entry changed"]
+        A --> T["Change logged on the item's timeline<br/>what changed + why, in one entry"]
+        T --> C["Muse confirms<br/>what changed, what is still open"]
+        C --> U
+    end
+
+    subgraph board["The board — shared state"]
+        D[("gtd-dash<br/>items · projects · tags<br/>unified timelines")]
+        B["You browse the board<br/>Areas / GTD / Projects views"]
+        K["Ask Muse button<br/>one tap copies a prompt<br/>naming the item"]
+        B --> K --> U
+        T --> D
+        D --> B
+    end
+
+    subgraph refresh["Daily refresh — the board never goes stale"]
+        S["Sources<br/>calendars · email · goals"] --> R["Muse re-reads sources<br/>upserts by headline"]
+        R --> P{"Your placements<br/>preserved?"}
+        P -->|"always"| D
+        R --> N{"Item actually<br/>changed?"}
+        N -->|"yes"| T
+        N -->|"no"| X["No timeline noise"]
+    end
+```
+
+Two loops keep the system honest: the **chat loop** turns your one-line
+updates into synchronized changes across calendar, email, and board — each
+with its reason attached — and the **daily refresh** reconciles the board
+against your real sources so nothing silently drifts. The board itself is
+the meeting point: you read it, Muse writes it, and the Ask Muse button
+hands any item back into conversation.
+
 ### Chat-driven updates
 
 The board is shared state between you and the agent, so updating it looks
