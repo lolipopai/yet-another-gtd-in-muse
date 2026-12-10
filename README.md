@@ -76,6 +76,45 @@ notes, and closed items are always preserved, and a timeline entry is
 written only when something actually changed. So the board never quietly
 goes stale, even on days you say nothing.
 
+```mermaid
+flowchart LR
+    S["🗂️ <b>Your sources</b><br/>calendars · email · goals"]
+    R(["🤖 <b>Muse re-reads</b><br/>once a day"])
+    U["🔄 <b>Reconcile</b><br/>match items by headline,<br/>no duplicates"]
+    Q{"Did anything<br/>actually change?"}
+    Y["📝 <b>Update + log</b><br/>one timeline entry,<br/>with the reason"]
+    N["🤫 <b>Leave it alone</b><br/>no timeline noise"]
+    D[("📋 <b>Your board</b><br/>placements, notes &<br/>Done/Archive preserved")]
+
+    S ==> R
+    R ==> U
+    U ==> Q
+    Q ==>|"yes"| Y
+    Q -->|"no"| N
+    Y ==> D
+    N --> D
+    D -->|"tomorrow, again"| R
+
+    classDef src fill:#f1f5f9,stroke:#64748b,stroke-width:2px,color:#1e293b
+    classDef agent fill:#ede9fe,stroke:#8b5cf6,stroke-width:2px,color:#3b2a63
+    classDef work fill:#dcfce7,stroke:#22c55e,stroke-width:2px,color:#14532d
+    classDef log fill:#fef3c7,stroke:#f59e0b,stroke-width:2px,color:#713f12
+    classDef quiet fill:#f8fafc,stroke:#cbd5e1,stroke-width:2px,color:#475569
+    class S src
+    class R agent
+    class U work
+    class Q log
+    class Y log
+    class N quiet
+    class D src
+    linkStyle 0,1,2,3,5 stroke:#8b5cf6,stroke-width:2.5px
+    linkStyle 4,6,7 stroke:#94a3b8,stroke-width:1.5px,stroke-dasharray:5 4
+```
+
+The rule that keeps the audit trail meaningful: **silence means nothing
+changed.** If a refresh finds everything as it was, it writes nothing — so
+every entry on a timeline marks a real change, never routine bookkeeping.
+
 ### Chat-driven updates
 
 The board is shared state between you and the agent, so updating it looks
