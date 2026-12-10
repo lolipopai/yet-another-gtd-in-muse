@@ -1,0 +1,14 @@
+{
+  "name": "gtd-dash",
+  "version": "1.0.0",
+  "description": "A personal GTD dashboard: areas, GTD lists, projects, tags, notes, and per-item history. Node + SQLite, no build step.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "seed": "node seed.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}
