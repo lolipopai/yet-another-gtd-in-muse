@@ -78,9 +78,9 @@ Reproduce `public/` behavior:
   pure `note` entry.
 - **Ask Muse buttons** (English labels): each item sheet has an
   **Ask Muse** button that copies
-  `About my Dash item "<headline>", I want to update: ` to the clipboard
+  `About my board item "<headline>", I want to update: ` to the clipboard
   (copied state: "Copied — paste it in chat"), and the board footer has a
-  **Chat with Muse** entry copying `About my Muse Dash, I want to chat: `.
+  **Chat with Muse** entry copying `About my GTD board, I want to chat: `.
   Spaces cannot open chat directly; copy-paste is the mechanism. Include a
   manual-copy fallback when the clipboard API is unavailable.
 - Closed items render struck-through with a Done/Archive chip and leave

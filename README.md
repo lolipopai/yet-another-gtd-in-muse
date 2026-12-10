@@ -9,7 +9,7 @@ nobody enjoys; the judgment stays yours.
 ## Built for Muse — your agent runs the dashboard with you
 
 Most task apps fail the same way: you stop updating them, they go stale, and
-you stop trusting them. gtd-dash is designed around a different split of
+you stop trusting them. Muse-Boosted GTD is designed around a different split of
 labor. **Muse maintains the board; you steer it in chat.**
 
 - **The agent tracks your commitments.** Muse watches the sources you
@@ -108,6 +108,16 @@ The rule that keeps the audit trail meaningful: **silence means nothing
 changed.** If a refresh finds everything as it was, it writes nothing — so
 every entry on a timeline marks a real change, never routine bookkeeping.
 
+The refresh follows four rules:
+
+- Items are **upserted by headline**, so the same commitment never
+  duplicates.
+- **Your placements win** — GTD list, ordering, tags, projects, notes, and
+  timelines you set are preserved.
+- Open items that vanish upstream are cleaned up; **Done and Archive items
+  are permanent** and are never deleted or resurrected.
+- A timeline entry is written **only when an item actually changed**.
+
 ### See the board
 
 The board is the surface where you and Muse meet — in real use you mostly
@@ -125,7 +135,7 @@ like conversation:
 
 > **You:** The Saturday makeup class moved to next week — there's a
 > performance this week.
-> **Muse:** Done. Calendar moved to Sat 13:30–15:30 next week, the dash
+> **Muse:** Done. Calendar moved to Sat 13:30–15:30 next week, the board
 > entry now shows the new date, and the change is logged on the item with
 > your reason attached. This Saturday is clear for the performance.
 
@@ -142,33 +152,46 @@ like conversation:
 
 ![Muse-Boosted GTD board with an item timeline open](docs/screenshot.png)
 
-*The board in the live demo: items grouped by area, with one item's
+*The board preview: items grouped by area, with one item's
 timeline open — every change and its reason in a single list.*
 
 ### Ask Muse buttons
 
 In the Muse Space build, every item's detail view has an **Ask Muse**
 button. One tap copies a ready-to-send prompt naming that item —
-`About my Dash item "Book dentist appointment", I want to update:` — so you
+`About my board item "Book dentist appointment", I want to update:` — so you
 can jump from looking at the board to talking about a specific entry
 without re-typing its title. A global **Chat with Muse** entry does the
 same for the board as a whole.
 
-### The daily refresh loop
+## Why an agent + GTD
 
-Once a day, the agent re-reads your sources (calendars, tracked items,
-goals) and saves a fresh snapshot of the board:
+GTD works when the system is trusted, and it is trusted only while it is
+current. The capture-and-review discipline that keeps it current is exactly
+the part people drop when life gets busy. An agent that already reads your
+calendar and mail can carry that maintenance load: it notices the moved
+class, the unanswered email, the deadline creeping up, and keeps the board
+honest. You keep the part that should stay human — deciding what matters,
+what to drop, and what "done" means. The dashboard becomes the shared
+surface where the agent's bookkeeping and your judgment meet.
 
-- Items are **upserted by headline**, so the same commitment never
-  duplicates.
-- **Your placements win.** GTD list, ordering, tags, projects, notes, and
-  timelines you set are preserved across refreshes.
-- Open items that vanish upstream are cleaned up; **Done and Archive items
-  are permanent** — the refresh never deletes or resurrects them.
-- A refresh only logs a timeline entry when it actually changes an item,
-  so the audit trail stays meaningful.
+## Use it with Muse
 
-### Actions API
+Don't copy a spec by hand — point Muse at this repo. The repo ships a
+[`BUILD.md`](BUILD.md) written *for Muse*: it tells your agent to fetch
+the reference implementation, reproduce the schema, actions, and UI as a
+fullstack Space, seed the board with your real commitments (not demo
+data), set up the daily refresh, and verify the build before reporting
+done. All you paste into Muse is one line:
+
+> Build me a Muse-Boosted GTD Space from
+> https://github.com/lolipopai/yet-another-gtd-in-muse — follow the
+> repo's BUILD.md.
+
+Once built, updates are just conversation: "move that to Waiting For",
+"add a note that the vendor replied", "close the trip item — booked".
+
+## Actions API
 
 Everything the UI can do, the agent can do through the same operations:
 
@@ -186,35 +209,6 @@ Everything the UI can do, the agent can do through the same operations:
 
 The REST endpoints behind these are listed under [Data model](#data-model);
 as a Muse Space they are exposed as named actions Muse calls directly.
-
-## Why an agent + GTD
-
-GTD works when the system is trusted, and it is trusted only while it is
-current. The capture-and-review discipline that keeps it current is exactly
-the part people drop when life gets busy. An agent that already reads your
-calendar and mail can carry that maintenance load: it notices the moved
-class, the unanswered email, the deadline creeping up, and keeps the board
-honest. You keep the part that should stay human — deciding what matters,
-what to drop, and what "done" means. The dashboard becomes the shared
-surface where the agent's bookkeeping and your judgment meet.
-
-## Use it with Muse
-
-### As a Muse Space
-
-Don't copy a spec by hand — point Muse at this repo. The repo ships a
-[`BUILD.md`](BUILD.md) written *for Muse*: it tells your agent to fetch
-the reference implementation, reproduce the schema, actions, and UI as a
-fullstack Space, seed the board with your real commitments (not demo
-data), set up the daily refresh, and verify the build before reporting
-done. All you paste into Muse is one line:
-
-> Build me a Muse-Boosted GTD Space from
-> https://github.com/lolipopai/yet-another-gtd-in-muse — follow the
-> repo's BUILD.md.
-
-Once built, updates are just conversation: "move that to Waiting For",
-"add a note that the vendor replied", "close the trip item — booked".
 
 ## Features
 
