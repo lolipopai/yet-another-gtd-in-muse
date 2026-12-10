@@ -1,7 +1,7 @@
 # Muse-Boosted GTD
 
 **GTD, with an agent doing the upkeep.** A personal Getting Things Done
-dashboard where Muse and the GTD method work in harmony: Muse keeps the
+dashboard where Muse and the GTD method work in 🧘 harmony: Muse keeps the
 board current, files what changes, and writes down why — you just talk and
 decide. The automation handles the bookkeeping GTD always demanded but
 nobody enjoys; the judgment stays yours.
