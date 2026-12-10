@@ -35,13 +35,33 @@ labor. **Muse maintains the board; you steer it in chat.**
 
 ```mermaid
 flowchart LR
-    U["🧑 You<br/>'The class moved<br/>to next Saturday'"] -->|"one message"| M["🤖 Muse<br/>checks calendar, email,<br/>and the board"]
-    M -->|"does the work"| A["Calendar moved ·<br/>email sent ·<br/>board updated"]
-    A --> T["📝 Logged on the item<br/>what changed + why,<br/>in a single entry"]
-    T --> C["🤖 Muse replies<br/>'Done — here's<br/>what changed'"]
-    C -->|"you stay<br/>in control"| U
-    T --> D[("📋 Your board<br/>always current")]
-    D -->|"Ask Muse button<br/>takes any item<br/>back into chat"| U
+    U(["🧑 <b>You</b><br/>'The class moved<br/>to next Saturday'"])
+    M(["🤖 <b>Muse</b><br/>checks calendar, email,<br/>and the board"])
+    A["✅ <b>Work done</b><br/>calendar moved · email sent ·<br/>board updated"]
+    T["📝 <b>Logged</b><br/>what changed + why,<br/>in a single entry"]
+    C(["🤖 <b>Muse replies</b><br/>'Done — here's<br/>what changed'"])
+    D[("📋 <b>Your board</b><br/>always current")]
+
+    U ==>|"💬 one message"| M
+    M ==>|"⚙️ does the work"| A
+    A ==> T
+    T ==> C
+    C ==>|"🎛️ you stay in control"| U
+    T --> D
+    D -->|"🔘 Ask Muse button<br/>takes any item back into chat"| U
+
+    classDef you fill:#dbeafe,stroke:#3b82f6,stroke-width:2px,color:#1e3a5f
+    classDef agent fill:#ede9fe,stroke:#8b5cf6,stroke-width:2px,color:#3b2a63
+    classDef work fill:#dcfce7,stroke:#22c55e,stroke-width:2px,color:#14532d
+    classDef log fill:#fef3c7,stroke:#f59e0b,stroke-width:2px,color:#713f12
+    classDef board fill:#f1f5f9,stroke:#64748b,stroke-width:2px,color:#1e293b
+    class U you
+    class M,C agent
+    class A work
+    class T log
+    class D board
+    linkStyle 0,1,2,3,4 stroke:#8b5cf6,stroke-width:2.5px
+    linkStyle 5,6 stroke:#94a3b8,stroke-width:1.5px,stroke-dasharray:5 4
 ```
 
 Read it left to right: **you say what changed, Muse does the legwork
