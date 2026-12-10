@@ -1,0 +1,403 @@
+// gtd-dash static demo (GitHub Pages): same UI as the server version, but the
+// data layer is localStorage in the visitor's browser instead of the Express
+// API + SQLite. The store below mirrors db.js operation-for-operation — same
+// validation, same history events, same closed_at handling — so the demo
+// behaves exactly like the self-hosted app. No network calls are made.
+const GTD_LABELS = { next: 'Next Actions', waiting: 'Waiting For', someday: 'Someday / Maybe', done: 'Done', archive: 'Archive' };
+let state = null;
+let view = 'areas';
+let tagFilter = null;
+let openItemId = null;
+
+// --- localStorage store (mirrors db.js) ---
+const LS_KEY = 'gtd-dash-demo-v1';
+const GTD_LISTS = ['next', 'waiting', 'someday', 'done', 'archive'];
+const CLOSED = new Set(['done', 'archive']);
+
+// SQLite datetime('now') format, so timestamps read the same as the server app.
+const nowSql = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
+
+function emptyDb() {
+  return { areas: [], projects: [], items: [], tags: [], item_tags: [], history: [],
+           seq: { area: 0, project: 0, item: 0, tag: 0, history: 0 } };
+}
+
+let db; // assigned by loadDb(); declared first because seeding writes to it
+db = loadDb();
+function loadDb() {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) { /* storage unavailable or corrupt: fall through to a fresh seed */ }
+  const fresh = emptyDb();
+  seedDb(fresh);
+  saveDb(fresh);
+  return fresh;
+}
+function saveDb(d = db) {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(d)); } catch (e) { /* demo still works in-memory */ }
+}
+
+function logHistory(itemId, eventType, detail = '') {
+  db.history.push({ id: ++db.seq.history, item_id: itemId, event_type: eventType, detail, created_at: nowSql() });
+}
+
+function itemWithTags(row) {
+  if (!row) return null;
+  const tags = db.item_tags.filter(it => it.item_id === row.id)
+    .map(it => db.tags.find(t => t.id === it.tag_id))
+    .filter(Boolean)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return { ...row, tags };
+}
+
+function getState() {
+  const areas = [...db.areas].sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+  const projects = [...db.projects].sort((a, b) => a.id - b.id);
+  const items = [...db.items].sort((a, b) => a.sort_order - b.sort_order || a.id - b.id).map(itemWithTags);
+  const tags = [...db.tags].sort((a, b) => a.name.localeCompare(b.name));
+  const open = items.filter(i => !CLOSED.has(i.gtd_list));
+  return {
+    areas, projects, items, tags,
+    counts: {
+      open: open.length,
+      done: items.filter(i => i.gtd_list === 'done').length,
+      archived: items.filter(i => i.gtd_list === 'archive').length,
+    },
+  };
+}
+
+function createItem({ headline, detail = '', area_id = null, gtd_list = 'next', project_id = null }) {
+  if (!headline || !headline.trim()) throw new Error('headline is required');
+  if (!GTD_LISTS.includes(gtd_list)) throw new Error(`invalid gtd_list: ${gtd_list}`);
+  const max = db.items.filter(i => i.area_id === area_id).reduce((m, i) => Math.max(m, i.sort_order), 0);
+  const item = {
+    id: ++db.seq.item, headline: headline.trim(), detail, area_id, gtd_list, project_id,
+    note: '', sort_order: max + 1, created_at: nowSql(), updated_at: nowSql(), closed_at: null,
+  };
+  db.items.push(item);
+  logHistory(item.id, 'created', `Created in ${gtd_list}`);
+  return itemWithTags(item);
+}
+
+// Generic patch: headline, detail, note, area_id, gtd_list, project_id.
+// Every change writes a history entry; done/archive set closed_at, reopening clears it.
+function updateItem(id, patch) {
+  const item = db.items.find(i => i.id === id);
+  if (!item) throw new Error('item not found');
+  let changed = false;
+  const set = (col, v) => { item[col] = v; changed = true; };
+
+  if (patch.headline !== undefined && patch.headline !== item.headline) {
+    logHistory(id, 'edited', `Headline: "${item.headline}" -> "${patch.headline}"`); set('headline', patch.headline);
+  }
+  if (patch.detail !== undefined && patch.detail !== item.detail) {
+    set('detail', patch.detail); logHistory(id, 'edited', 'Detail updated');
+  }
+  if (patch.note !== undefined && patch.note !== item.note) {
+    set('note', patch.note); logHistory(id, 'note', patch.note ? 'Note updated' : 'Note cleared');
+  }
+  if (patch.area_id !== undefined && patch.area_id !== item.area_id) {
+    const name = a => a == null ? 'none' : (db.areas.find(x => x.id === a)?.name ?? a);
+    logHistory(id, 'moved', `Area: ${name(item.area_id)} -> ${name(patch.area_id)}`);
+    set('area_id', patch.area_id);
+  }
+  if (patch.project_id !== undefined && patch.project_id !== item.project_id) {
+    const name = p => p == null ? 'none' : (db.projects.find(x => x.id === p)?.name ?? p);
+    logHistory(id, 'project', `Project: ${name(item.project_id)} -> ${name(patch.project_id)}`);
+    set('project_id', patch.project_id);
+  }
+  if (patch.gtd_list !== undefined && patch.gtd_list !== item.gtd_list) {
+    if (!GTD_LISTS.includes(patch.gtd_list)) throw new Error(`invalid gtd_list: ${patch.gtd_list}`);
+    if (CLOSED.has(patch.gtd_list)) {
+      set('closed_at', new Date().toISOString());
+      logHistory(id, patch.gtd_list === 'done' ? 'done' : 'archive', `Moved to ${patch.gtd_list}`);
+    } else if (CLOSED.has(item.gtd_list)) {
+      set('closed_at', null);
+      logHistory(id, 'reopened', `Reopened to ${patch.gtd_list}`);
+    } else {
+      logHistory(id, 'moved', `GTD list: ${item.gtd_list} -> ${patch.gtd_list}`);
+    }
+    set('gtd_list', patch.gtd_list);
+  }
+  if (!changed) return itemWithTags(item);
+  item.updated_at = new Date().toISOString();
+  return itemWithTags(item);
+}
+
+// Swap sort_order with the neighbor above/below within the same area (scope=area)
+// or the same GTD list (scope=gtd).
+function moveItem(id, direction, scope = 'area') {
+  const item = db.items.find(i => i.id === id);
+  if (!item) throw new Error('item not found');
+  const key = scope === 'gtd' ? 'gtd_list' : 'area_id';
+  const siblings = db.items.filter(i => i[key] === item[key])
+    .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+  const idx = siblings.findIndex(i => i.id === id);
+  const neighbor = direction === 'up' ? siblings[idx - 1] : siblings[idx + 1];
+  if (!neighbor) return itemWithTags(item); // already at the edge
+  [item.sort_order, neighbor.sort_order] = [neighbor.sort_order, item.sort_order];
+  logHistory(id, 'moved', `Moved ${direction} (${scope})`);
+  return itemWithTags(item);
+}
+
+function addTag(itemId, name) {
+  name = (name || '').trim().toLowerCase();
+  if (!name) throw new Error('tag name is required');
+  let tag = db.tags.find(t => t.name === name);
+  if (!tag) { tag = { id: ++db.seq.tag, name }; db.tags.push(tag); }
+  if (!db.item_tags.some(it => it.item_id === itemId && it.tag_id === tag.id)) {
+    db.item_tags.push({ item_id: itemId, tag_id: tag.id });
+    logHistory(itemId, 'tag', `Tag added: ${name}`);
+  }
+  return itemWithTags(db.items.find(i => i.id === itemId));
+}
+
+function removeTag(itemId, tagId) {
+  const tag = db.tags.find(t => t.id === tagId);
+  const before = db.item_tags.length;
+  db.item_tags = db.item_tags.filter(it => !(it.item_id === itemId && it.tag_id === tagId));
+  if (db.item_tags.length !== before && tag) logHistory(itemId, 'tag', `Tag removed: ${tag.name}`);
+  return itemWithTags(db.items.find(i => i.id === itemId));
+}
+
+function getHistory(itemId) {
+  return db.history.filter(h => h.item_id === itemId).sort((a, b) => b.id - a.id);
+}
+
+function createProject({ name, note = '' }) {
+  if (!name || !name.trim()) throw new Error('project name is required');
+  const p = { id: ++db.seq.project, name: name.trim(), status: 'active', note, created_at: nowSql() };
+  db.projects.push(p);
+  return p;
+}
+
+function updateProject(id, { name, status, note }) {
+  const p = db.projects.find(x => x.id === id);
+  if (!p) throw new Error('project not found');
+  if (name !== undefined) p.name = name;
+  if (status !== undefined) p.status = status;
+  if (note !== undefined) p.note = note;
+  return p;
+}
+
+function createArea(name) {
+  if (!name || !name.trim()) throw new Error('area name is required');
+  const max = db.areas.reduce((m, a) => Math.max(m, a.sort_order), 0);
+  const a = { id: ++db.seq.area, name: name.trim(), sort_order: max + 1 };
+  db.areas.push(a);
+  return a;
+}
+
+// Same generic demo data as seed.js, built through the store functions so
+// history entries exist from the start.
+function seedDb(fresh) {
+  db = fresh;
+  const personal = createArea('Personal');
+  const work = createArea('Work');
+  const home = createArea('Home');
+  const kitchen = createProject({ name: 'Kitchen remodel', note: 'Demo project' });
+  const spanish = createProject({ name: 'Learn Spanish', note: 'Demo project' });
+  const add = (headline, opts = {}) => {
+    const item = createItem({ headline, ...opts });
+    (opts.tags || []).forEach(t => addTag(item.id, t));
+    return item;
+  };
+  add('Book dentist appointment', { area_id: personal.id, gtd_list: 'next', tags: ['calls', 'health'] });
+  add('Renew library card', { area_id: personal.id, gtd_list: 'someday', tags: ['errands'] });
+  add('Prepare quarterly report draft', { area_id: work.id, gtd_list: 'next', tags: ['writing'] });
+  add('Waiting on vendor quote for laptops', { area_id: work.id, gtd_list: 'waiting', tags: ['waiting-on'] });
+  add('Measure kitchen cabinets', { area_id: home.id, gtd_list: 'next', project_id: kitchen.id, tags: ['errands'] });
+  add('Get three contractor bids', { area_id: home.id, gtd_list: 'waiting', project_id: kitchen.id });
+  add('Practice Spanish 15 minutes', { area_id: personal.id, gtd_list: 'next', project_id: spanish.id, tags: ['daily'] });
+  add('Fix leaky faucet', { area_id: home.id, gtd_list: 'next', tags: ['errands'] });
+  const done = add("File last month's receipts", { area_id: personal.id, gtd_list: 'next' });
+  updateItem(done.id, { gtd_list: 'done' });
+}
+
+// Drop-in replacement for the server's fetch-based api(): same routes, same
+// return shapes, dispatched to the local store. Results are deep-cloned so
+// the UI can never mutate the store by reference.
+const api = async (method, url, body) => {
+  let result;
+  const itemMatch = url.match(/^\/api\/items\/(\d+)(\/.*)?$/);
+  const projMatch = url.match(/^\/api\/projects\/(\d+)$/);
+  if (method === 'GET' && url === '/api/state') result = getState();
+  else if (method === 'POST' && url === '/api/items') result = createItem(body || {});
+  else if (method === 'POST' && url === '/api/projects') result = createProject(body || {});
+  else if (method === 'POST' && url === '/api/areas') result = createArea((body || {}).name);
+  else if (itemMatch) {
+    const id = +itemMatch[1], rest = itemMatch[2] || '';
+    const tagMatch = rest.match(/^\/tags\/(\d+)$/);
+    if (method === 'PATCH' && !rest) result = updateItem(id, body || {});
+    else if (method === 'POST' && rest === '/move') result = moveItem(id, body.direction, body.scope);
+    else if (method === 'POST' && rest === '/tags') result = addTag(id, body.name);
+    else if (method === 'DELETE' && tagMatch) result = removeTag(id, +tagMatch[1]);
+    else if (method === 'GET' && rest === '/history') result = getHistory(id);
+  } else if (method === 'PATCH' && projMatch) result = updateProject(+projMatch[1], body || {});
+  if (result === undefined) throw new Error(`unknown route: ${method} ${url}`);
+  saveDb();
+  return JSON.parse(JSON.stringify(result));
+};
+
+async function refresh() {
+  state = await api('GET', '/api/state');
+  render();
+}
+
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const closed = i => i.gtd_list === 'done' || i.gtd_list === 'archive';
+const visible = i => !tagFilter || i.tags.some(t => t.name === tagFilter);
+
+function card(item) {
+  const el = document.createElement('div');
+  el.className = 'card' + (closed(item) ? ' closed' : '');
+  const proj = state.projects.find(p => p.id === item.project_id);
+  el.innerHTML = `
+    <div class="headline">${esc(item.headline)}</div>
+    ${item.detail ? `<div class="detail">${esc(item.detail)}</div>` : ''}
+    <div class="row">
+      <span>${item.tags.map(t => `<span class="chip">${esc(t.name)}</span>`).join('')}
+        ${closed(item) ? `<span class="chip closed">${GTD_LABELS[item.gtd_list]}</span>` : ''}
+        ${item.note ? '<span class="note-dot">● note</span>' : ''}</span>
+      <span class="moves">
+        <button data-move="up" title="Move up">↑</button>
+        <button data-move="down" title="Move down">↓</button>
+      </span>
+    </div>
+    ${proj ? `<div class="detail">Project: ${esc(proj.name)}</div>` : ''}`;
+  el.addEventListener('click', () => openDrawer(item.id));
+  el.querySelectorAll('[data-move]').forEach(b => b.addEventListener('click', async e => {
+    e.stopPropagation();
+    await api('POST', `/api/items/${item.id}/move`, { direction: b.dataset.move, scope: view === 'gtd' ? 'gtd' : 'area' });
+    refresh();
+  }));
+  return el;
+}
+
+function column(title, items) {
+  const col = document.createElement('section');
+  col.className = 'column';
+  col.innerHTML = `<h2>${esc(title)} (${items.length})</h2>`;
+  items.filter(visible).forEach(i => col.appendChild(card(i)));
+  return col;
+}
+
+function render() {
+  document.getElementById('counts').textContent =
+    `${state.counts.open} open · ${state.counts.done} done · ${state.counts.archived} archived`;
+  document.querySelectorAll('#views button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+
+  const tf = document.getElementById('tag-filters');
+  tf.innerHTML = '';
+  state.tags.forEach(t => {
+    const c = document.createElement('span');
+    c.className = 'chip' + (tagFilter === t.name ? ' active' : '');
+    c.textContent = t.name;
+    c.onclick = () => { tagFilter = tagFilter === t.name ? null : t.name; render(); };
+    tf.appendChild(c);
+  });
+
+  const areaSel = document.getElementById('add-area');
+  areaSel.innerHTML = state.areas.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
+
+  const board = document.getElementById('board');
+  board.innerHTML = '';
+  if (view === 'areas') {
+    state.areas.forEach(a => board.appendChild(column(a.name, state.items.filter(i => i.area_id === a.id && !closed(i)))));
+    board.appendChild(column('Done', state.items.filter(i => i.gtd_list === 'done')));
+    board.appendChild(column('Archive', state.items.filter(i => i.gtd_list === 'archive')));
+  } else if (view === 'gtd') {
+    Object.entries(GTD_LABELS).forEach(([k, label]) =>
+      board.appendChild(column(label, state.items.filter(i => i.gtd_list === k))));
+  } else {
+    state.projects.forEach(p => {
+      const items = state.items.filter(i => i.project_id === p.id);
+      board.appendChild(column(`${p.name} [${p.status}]`, items));
+    });
+    board.appendChild(column('No project', state.items.filter(i => !i.project_id && !closed(i))));
+  }
+  if (openItemId) fillDrawer(state.items.find(i => i.id === openItemId));
+}
+
+async function openDrawer(id) {
+  openItemId = id;
+  document.getElementById('drawer').hidden = false;
+  fillDrawer(state.items.find(i => i.id === id));
+  const hist = await api('GET', `/api/items/${id}/history`);
+  document.getElementById('d-history').innerHTML = hist.map(h =>
+    `<li><time>${esc(h.created_at)}</time><strong>${esc(h.event_type)}</strong> ${esc(h.detail)}</li>`).join('');
+}
+
+function fillDrawer(item) {
+  if (!item) return;
+  document.getElementById('d-headline').textContent = item.headline;
+  document.getElementById('d-meta').textContent =
+    `Created ${item.created_at}${item.closed_at ? ' · closed ' + item.closed_at : ''}`;
+  const actions = document.getElementById('d-actions');
+  actions.innerHTML = '';
+  const mk = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; actions.appendChild(b); };
+  if (!closed(item)) {
+    mk('Mark done', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'done' }); refresh(); });
+    mk('Archive', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'archive' }); refresh(); });
+  } else {
+    mk('Reopen', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'next' }); refresh(); });
+  }
+  const gtd = document.getElementById('d-gtd');
+  gtd.innerHTML = Object.entries(GTD_LABELS).map(([k, l]) => `<option value="${k}" ${k === item.gtd_list ? 'selected' : ''}>${l}</option>`).join('');
+  gtd.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: gtd.value }); refresh(); };
+
+  const area = document.getElementById('d-area');
+  area.innerHTML = state.areas.map(a => `<option value="${a.id}" ${a.id === item.area_id ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+  area.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { area_id: +area.value }); refresh(); };
+
+  const proj = document.getElementById('d-project');
+  proj.innerHTML = `<option value="">— none —</option>` + state.projects.map(p =>
+    `<option value="${p.id}" ${p.id === item.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+  proj.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { project_id: proj.value ? +proj.value : null }); refresh(); };
+
+  const tags = document.getElementById('d-tags');
+  tags.innerHTML = '';
+  item.tags.forEach(t => {
+    const c = document.createElement('span');
+    c.className = 'chip'; c.textContent = t.name + ' ×'; c.title = 'Remove tag';
+    c.onclick = async () => { await api('DELETE', `/api/items/${item.id}/tags/${t.id}`); refresh(); };
+    tags.appendChild(c);
+  });
+
+  const note = document.getElementById('d-note');
+  if (document.activeElement !== note) note.value = item.note || '';
+  document.getElementById('d-save-note').onclick = async () => {
+    await api('PATCH', `/api/items/${item.id}`, { note: note.value }); refresh();
+  };
+}
+
+document.getElementById('drawer-close').onclick = () => {
+  document.getElementById('drawer').hidden = true; openItemId = null;
+};
+document.getElementById('d-tag-form').onsubmit = async e => {
+  e.preventDefault();
+  const input = document.getElementById('d-tag-input');
+  if (input.value.trim()) { await api('POST', `/api/items/${openItemId}/tags`, { name: input.value }); input.value = ''; refresh(); }
+};
+document.querySelectorAll('#views button').forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
+document.getElementById('add-item').onsubmit = async e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  await api('POST', '/api/items', { headline: f.get('headline'), area_id: +f.get('area_id'), gtd_list: f.get('gtd_list') });
+  e.target.reset(); refresh();
+};
+document.getElementById('add-project').onsubmit = async e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  await api('POST', '/api/projects', { name: f.get('name') });
+  e.target.reset(); refresh();
+};
+document.getElementById('reset-demo').onclick = () => {
+  if (confirm('Reset the demo? Your changes in this browser will be replaced with the original demo data.')) {
+    localStorage.removeItem(LS_KEY);
+    location.reload();
+  }
+};
+
+refresh();

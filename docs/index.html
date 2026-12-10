@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gtd-dash — live demo</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>gtd-dash</h1>
+  <div id="counts"></div>
+  <nav id="views">
+    <button data-view="areas" class="active">Areas</button>
+    <button data-view="gtd">GTD</button>
+    <button data-view="projects">Projects</button>
+  </nav>
+</header>
+
+<div id="demo-banner">
+  <span><strong>Live demo.</strong> Everything runs in your browser — demo data is stored locally (localStorage) and never leaves your device. Changes persist across visits until you reset.</span>
+  <button id="reset-demo" type="button">Reset demo data</button>
+</div>
+
+<section id="filters">
+  <span>Filter by tag:</span>
+  <span id="tag-filters"></span>
+</section>
+
+<section id="add-bar">
+  <form id="add-item">
+    <input name="headline" placeholder="New item…" required>
+    <select name="area_id" id="add-area"></select>
+    <select name="gtd_list">
+      <option value="next">Next Actions</option>
+      <option value="waiting">Waiting For</option>
+      <option value="someday">Someday / Maybe</option>
+    </select>
+    <button type="submit">Add</button>
+  </form>
+  <form id="add-project">
+    <input name="name" placeholder="New project…" required>
+    <button type="submit">Add project</button>
+  </form>
+</section>
+
+<main id="board"></main>
+
+<aside id="drawer" hidden>
+  <button id="drawer-close">×</button>
+  <h2 id="d-headline"></h2>
+  <div id="d-meta"></div>
+  <div id="d-actions"></div>
+  <label>GTD list
+    <select id="d-gtd"></select>
+  </label>
+  <label>Area
+    <select id="d-area"></select>
+  </label>
+  <label>Project
+    <select id="d-project"></select>
+  </label>
+  <label>Tags
+    <div id="d-tags"></div>
+    <form id="d-tag-form"><input id="d-tag-input" placeholder="add tag + Enter"></form>
+  </label>
+  <label>Notes
+    <textarea id="d-note" rows="4" placeholder="Notes for this item…"></textarea>
+  </label>
+  <button id="d-save-note">Save note</button>
+  <h3>History</h3>
+  <ul id="d-history"></ul>
+</aside>
+
+<script src="app.js"></script>
+</body>
+</html>

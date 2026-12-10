@@ -3,6 +3,17 @@
 A personal GTD (Getting Things Done) dashboard. One Node process, one SQLite
 file, no build step. Open it in a browser and run your day from it.
 
+![gtd-dash screenshot](docs/screenshot.png)
+
+## Live demo
+
+**[Try it in your browser](https://lolipopai.github.io/yet-another-gtd-in-muse/)** —
+no install, no account. The demo is a static build of the same app: it seeds
+generic demo data on first visit and stores everything in your browser's
+localStorage, so your changes persist across visits on that device and never
+leave it. Use the "Reset demo data" button to start over. For data that
+syncs or survives a browser reset, self-host the server version below.
+
 ## Features
 
 - **Items** grouped two ways: by **Areas** (Personal, Work, Home, …) and by
@@ -53,20 +64,30 @@ All data access lives in `db.js`; `server.js` is a thin Express API over it:
 - `GET /api/items/:id/history`
 - `POST /api/projects`, `PATCH /api/projects/:id`, `POST /api/areas`
 
-## Moving to Supabase later
+## Using it with Muse
 
-The storage layer is isolated in `db.js`, so swapping SQLite for
-Supabase/Postgres is a contained change:
+gtd-dash was built to be driven from a Muse conversation, not just clicked:
 
-1. Create the same tables in Supabase (the SQL in `schema.sql` is close to
-   valid Postgres; swap `AUTOINCREMENT` for `GENERATED ALWAYS AS IDENTITY`
-   and `datetime('now')` for `now()`).
-2. Reimplement the functions in `db.js` with the Supabase client
-   (`@supabase/supabase-js`) or `pg`, keeping the same function signatures.
-3. Put the Supabase URL and service key in environment variables — never in
-   the repo.
+- **As a Muse Space.** Build this app as a Muse web artifact (Space) and
+  Muse can operate it through its actions — move items between lists, add
+  notes and tags, assign projects, mark things done or archive them — while
+  you watch the same board update. Chat becomes the fast input path; the
+  dashboard is the shared state.
+- **As a connected API.** Host the server (SQLite self-host, or Supabase for
+  a hosted database) and connect Muse to its API with a key stored in
+  Muse's Secure Vault. Muse can then read your board, file new items from
+  conversation, and close things out as you report them done.
 
-The API and frontend need no changes.
+Either way, the per-item history timeline doubles as an audit trail: every
+change Muse or you makes is timestamped on the item itself.
+
+## Going further: storage options
+
+SQLite is the default and needs no setup. For multi-device or hosted use,
+the storage layer is isolated in `db.js`, so swapping in Postgres via
+Supabase is a contained change — see the full guide in
+[SUPABASE.md](SUPABASE.md) (schema mapping, data-layer replacement,
+environment variables, and row-level security).
 
 ## License
 
