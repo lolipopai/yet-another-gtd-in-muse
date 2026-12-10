@@ -6,13 +6,6 @@ board current, files what changes, and writes down why — you just talk and
 decide. The automation handles the bookkeeping GTD always demanded but
 nobody enjoys; the judgment stays yours.
 
-**[▶ Try the live demo](https://lolipopai.github.io/yet-another-gtd-in-muse/)** —
-no install, no account. The demo is a static build of the same app: it seeds
-generic demo data on first visit and stores everything in your browser's
-localStorage, so your changes persist across visits on that device and never
-leave it. Use the "Reset demo data" button to start over. For data that
-syncs or survives a browser reset, self-host the server version below.
-
 ## Built for Muse — your agent runs the dashboard with you
 
 Most task apps fail the same way: you stop updating them, they go stale, and
@@ -114,6 +107,16 @@ flowchart LR
 The rule that keeps the audit trail meaningful: **silence means nothing
 changed.** If a refresh finds everything as it was, it writes nothing — so
 every entry on a timeline marks a real change, never routine bookkeeping.
+
+### See the board
+
+The board is the surface where you and Muse meet — in real use you mostly
+glance at it while Muse does the upkeep. To preview what it looks like,
+open the **[live board preview](https://lolipopai.github.io/yet-another-gtd-in-muse/)**:
+a static build of the same UI with generic demo data, stored only in your
+browser (localStorage). It shows the board itself — views, item sheets,
+timelines — without the agent loop, which is the part you get when you
+build it with Muse below. Use "Reset demo data" to start over.
 
 ### Chat-driven updates
 
