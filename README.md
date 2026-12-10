@@ -199,20 +199,16 @@ surface where the agent's bookkeeping and your judgment meet.
 
 ### Option A: as a Muse Space (recommended)
 
-Ask Muse to build this repo as a fullstack Space with the actions above
-and a daily refresh. Starter prompt you can paste into Muse:
+Don't copy a spec by hand — point Muse at this repo. The repo ships a
+[`BUILD.md`](BUILD.md) written *for Muse*: it tells your agent to fetch
+the reference implementation, reproduce the schema, actions, and UI as a
+fullstack Space, seed the board with your real commitments (not demo
+data), set up the daily refresh, and verify the build before reporting
+done. All you paste into Muse is one line:
 
-> Build me a GTD dashboard Space from the gtd-dash design: items grouped by
-> Areas and by GTD lists (Next Actions, Waiting For, Someday / Maybe, Done,
-> Archive), a Projects layer, free-form tags with filtering, and one
-> timeline per item where every change can carry a note explaining why.
-> Expose actions so you can operate it from chat: get state, create item,
-> move item (with optional note), set date (with optional note), add note
-> entry, tag/untag, assign project, mark done/archive/reopen, get timeline. Add an "Ask Muse"
-> button on every item that copies a prompt naming the item. Refresh the
-> board daily from my calendars and tracked items: upsert by headline,
-> preserve my placements, notes, and timelines, and never delete Done or
-> Archive items.
+> Build me a Muse-Boosted GTD Space from
+> https://github.com/lolipopai/yet-another-gtd-in-muse — follow the
+> repo's BUILD.md.
 
 Once built, updates are just conversation: "move that to Waiting For",
 "add a note that the vendor replied", "close the trip item — booked".
