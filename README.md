@@ -118,15 +118,19 @@ The refresh follows four rules:
   are permanent** and are never deleted or resurrected.
 - A timeline entry is written **only when an item actually changed**.
 
-### See the board
+### Watch it work
 
-The board is the surface where you and Muse meet — in real use you mostly
-glance at it while Muse does the upkeep. To preview what it looks like,
-open the **[live board preview](https://lolipopai.github.io/yet-another-gtd-in-muse/)**:
-a static build of the same UI with generic demo data, stored only in your
-browser (localStorage). It shows the board itself — views, item sheets,
-timelines — without the agent loop, which is the part you get when you
-build it with Muse below. Use "Reset demo data" to start over.
+![Chat-driven update: one message moves the item and logs the change with its reason](docs/demo.gif)
+
+*One message in chat — the board updates everywhere it needs to, and the
+change lands on the item's timeline with its reason attached. That loop
+is the product; the board is where you watch it happen.*
+
+Want to click around the board itself? The
+**[live board preview](https://lolipopai.github.io/yet-another-gtd-in-muse/)**
+is a static build of the same UI with generic demo data, stored only in
+your browser — the board without the agent loop, which is the part you
+get when you build it with Muse below.
 
 ### Chat-driven updates
 
