@@ -197,7 +197,7 @@ surface where the agent's bookkeeping and your judgment meet.
 
 ## Use it with Muse
 
-### Option A: as a Muse Space (recommended)
+### As a Muse Space
 
 Don't copy a spec by hand — point Muse at this repo. The repo ships a
 [`BUILD.md`](BUILD.md) written *for Muse*: it tells your agent to fetch
@@ -212,21 +212,6 @@ done. All you paste into Muse is one line:
 
 Once built, updates are just conversation: "move that to Waiting For",
 "add a note that the vendor replied", "close the trip item — booked".
-
-### Option B: self-hosted API
-
-Run the server yourself (see [Quick start](#quick-start)) and connect
-Muse to it:
-
-1. Start the server on a host Muse can reach, behind your own auth or a
-   tunnel.
-2. Store the API key in Muse's Secure Vault — never paste it in chat.
-3. Point Muse at the endpoints under [Data model](#data-model). Muse can
-   then read the board, file items from conversation, and close things out
-   as you report them done.
-
-For a hosted database instead of a local SQLite file, see
-[SUPABASE.md](SUPABASE.md).
 
 ## Features
 
@@ -303,14 +288,6 @@ automatically on server start — history rows become timeline entries with
 mapped types, and each item's old note becomes a `note` entry. The static
 demo uses a versioned localStorage key (`gtd-dash-demo-v2`); older demo
 data is simply replaced by a fresh seed.
-
-## Going further: storage options
-
-SQLite is the default and needs no setup. For multi-device or hosted use,
-the storage layer is isolated in `db.js`, so swapping in Postgres via
-Supabase is a contained change — see the full guide in
-[SUPABASE.md](SUPABASE.md) (schema mapping, data-layer replacement,
-environment variables, and row-level security).
 
 ## License
 

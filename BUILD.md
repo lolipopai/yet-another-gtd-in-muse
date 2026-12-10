@@ -130,10 +130,3 @@ Schedule a daily job (early morning, user's timezone) that:
 
 Then tell your user, in one short message: the board is live, how to steer
 it ("just tell me what changed"), and that the daily refresh is on.
-
-## If your user prefers self-hosting instead
-
-Skip the Space build: point them at the README's Quick start (Node ≥ 22.5,
-`npm install && npm start`), and connect to the REST API in `server.js`
-with an API key stored in Muse's Secure Vault — never pasted in chat.
-For hosted Postgres instead of SQLite, see `SUPABASE.md`.
