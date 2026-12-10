@@ -1,12 +1,12 @@
-# gtd-dash
+# Muse-Boosted GTD
 
-A personal GTD (Getting Things Done) dashboard built to be run *with* an AI
-agent. One Node process, one SQLite file, no build step — and a board your
-Muse keeps current while you make the decisions.
+**GTD, with an agent doing the upkeep.** A personal Getting Things Done
+dashboard where Muse and the GTD method work in harmony: Muse keeps the
+board current, files what changes, and writes down why — you just talk and
+decide. The automation handles the bookkeeping GTD always demanded but
+nobody enjoys; the judgment stays yours.
 
-![gtd-dash screenshot](docs/screenshot.png)
-
-**[Try the live demo](https://lolipopai.github.io/yet-another-gtd-in-muse/)** —
+**[▶ Try the live demo](https://lolipopai.github.io/yet-another-gtd-in-muse/)** —
 no install, no account. The demo is a static build of the same app: it seeds
 generic demo data on first visit and stores everything in your browser's
 localStorage, so your changes persist across visits on that device and never
@@ -136,6 +136,11 @@ like conversation:
 > until Monday), the school reply (waiting on your kid's answer first),
 > and the invoice check on Friday. Everything else is waiting on other
 > people.
+
+![Muse-Boosted GTD board with an item timeline open](docs/screenshot.png)
+
+*The board in the live demo: items grouped by area, with one item's
+timeline open — every change and its reason in a single list.*
 
 ### Ask Muse buttons
 
