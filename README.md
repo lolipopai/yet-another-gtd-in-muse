@@ -34,40 +34,27 @@ labor. **Muse maintains the board; you steer it in chat.**
 ### How the collaboration flows
 
 ```mermaid
-flowchart TD
-    subgraph chat["Chat loop — you steer, Muse executes"]
-        U["You, in chat<br/>'The class moved to next Saturday'"] --> M["Muse reads the record<br/>calendar · email · dash"]
-        M --> A["Muse acts<br/>calendar updated · email drafted/sent<br/>dash entry changed"]
-        A --> T["Change logged on the item's timeline<br/>what changed + why, in one entry"]
-        T --> C["Muse confirms<br/>what changed, what is still open"]
-        C --> U
-    end
-
-    subgraph board["The board — shared state"]
-        D[("gtd-dash<br/>items · projects · tags<br/>unified timelines")]
-        B["You browse the board<br/>Areas / GTD / Projects views"]
-        K["Ask Muse button<br/>one tap copies a prompt<br/>naming the item"]
-        B --> K --> U
-        T --> D
-        D --> B
-    end
-
-    subgraph refresh["Daily refresh — the board never goes stale"]
-        S["Sources<br/>calendars · email · goals"] --> R["Muse re-reads sources<br/>upserts by headline"]
-        R --> P{"Your placements<br/>preserved?"}
-        P -->|"always"| D
-        R --> N{"Item actually<br/>changed?"}
-        N -->|"yes"| T
-        N -->|"no"| X["No timeline noise"]
-    end
+flowchart LR
+    U["🧑 You<br/>'The class moved<br/>to next Saturday'"] -->|"one message"| M["🤖 Muse<br/>checks calendar, email,<br/>and the board"]
+    M -->|"does the work"| A["Calendar moved ·<br/>email sent ·<br/>board updated"]
+    A --> T["📝 Logged on the item<br/>what changed + why,<br/>in a single entry"]
+    T --> C["🤖 Muse replies<br/>'Done — here's<br/>what changed'"]
+    C -->|"you stay<br/>in control"| U
+    T --> D[("📋 Your board<br/>always current")]
+    D -->|"Ask Muse button<br/>takes any item<br/>back into chat"| U
 ```
 
-Two loops keep the system honest: the **chat loop** turns your one-line
-updates into synchronized changes across calendar, email, and board — each
-with its reason attached — and the **daily refresh** reconciles the board
-against your real sources so nothing silently drifts. The board itself is
-the meeting point: you read it, Muse writes it, and the Ask Muse button
-hands any item back into conversation.
+Read it left to right: **you say what changed, Muse does the legwork
+everywhere it needs doing, writes down what changed and why, and reports
+back.** You never fill in a form or maintain the board by hand. The board
+is where you both meet — Muse keeps it current, you glance at it, and
+one tap on **Ask Muse** turns any item back into a conversation.
+
+Behind the scenes, once a day Muse also re-reads your calendars, email,
+and goals and reconciles the board against them — your own placements,
+notes, and closed items are always preserved, and a timeline entry is
+written only when something actually changed. So the board never quietly
+goes stale, even on days you say nothing.
 
 ### Chat-driven updates
 
