@@ -18,6 +18,9 @@ app.get('/api/state', wrap(() => store.getState()));
 // stored on the timeline entry the change produces.
 app.post('/api/items', wrap(req => store.createItem(req.body)));
 app.patch('/api/items/:id', wrap(req => store.updateItem(+req.params.id, req.body)));
+// Daily-refresh path: logs a timeline entry only for a meaningful
+// change (date/area/GTD list/project); rewording alone writes nothing.
+app.post('/api/items/:id/refresh', wrap(req => store.refreshItem(+req.params.id, req.body)));
 app.post('/api/items/:id/move', wrap(req => store.moveItem(+req.params.id, req.body.direction, req.body.scope, req.body.note)));
 app.post('/api/items/:id/notes', wrap(req => store.addNote(+req.params.id, req.body.text)));
 app.patch('/api/items/:id/date', wrap(req => store.setDate(+req.params.id, req.body.date, req.body.note)));

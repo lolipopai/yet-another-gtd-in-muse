@@ -71,6 +71,14 @@ function migrate() {
   db.exec('PRAGMA foreign_keys = ON');
 }
 
+// Wording comparison for refresh noise control: text that differs only
+// in case, whitespace, or punctuation is the SAME text. A refresh that
+// merely rephrases an item must not rewrite the stored wording or earn
+// a timeline entry; only a normalized difference is new substance.
+function normalizeText(s) {
+  return String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
 function logEntry(itemId, entryType, detail = '', note = '') {
   db.prepare('INSERT INTO timeline (item_id, entry_type, detail, note) VALUES (?, ?, ?, ?)')
     .run(itemId, entryType, detail, note || '');
@@ -177,6 +185,60 @@ function updateItem(id, patch) {
   return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(id));
 }
 
+// Daily-refresh update for one item. Meaningful changes — date, area,
+// GTD list, project — are the ONLY ones that earn a timeline entry: a
+// single 'refreshed' entry with the diff spelled out in its detail.
+// Pure rewording of `detail` never logs, and wording that is unchanged
+// in substance (normalized-equal) is not even written back: the stored
+// text stays verbatim. A refresh that changes nothing meaningful
+// writes no entry at all — silence means nothing changed. Closed
+// (done/archive) items are permanent: refresh leaves them untouched
+// and never resurrects them. Manual edits go through updateItem,
+// which still logs every exact change.
+function refreshItem(id, patch) {
+  const item = db.prepare('SELECT * FROM items WHERE id = ?').get(id);
+  if (!item) throw new Error('item not found');
+  if (CLOSED.has(item.gtd_list)) return itemWithTags(item);
+  const sets = [], vals = [], diffs = [];
+  const set = (col, v) => { sets.push(`${col} = ?`); vals.push(v); };
+
+  if (patch.detail !== undefined &&
+      normalizeText(patch.detail) !== normalizeText(item.detail)) {
+    set('detail', patch.detail); // substantive, but rewording never logs
+  }
+  if (patch.date !== undefined) {
+    const date = checkDate(patch.date);
+    if (date !== item.date) {
+      set('date', date);
+      diffs.push(`date ${item.date ?? 'none'} -> ${date ?? 'none'}`);
+    }
+  }
+  if (patch.area_id !== undefined && patch.area_id !== item.area_id) {
+    set('area_id', patch.area_id);
+    const name = a => a == null ? 'none' : (db.prepare('SELECT name FROM areas WHERE id = ?').get(a)?.name ?? a);
+    diffs.push(`moved to area ${name(patch.area_id)}`);
+  }
+  if (patch.project_id !== undefined && patch.project_id !== item.project_id) {
+    set('project_id', patch.project_id);
+    const name = p => p == null ? 'none' : (db.prepare('SELECT name FROM projects WHERE id = ?').get(p)?.name ?? p);
+    diffs.push(`project ${name(item.project_id)} -> ${name(patch.project_id)}`);
+  }
+  if (patch.gtd_list !== undefined && patch.gtd_list !== item.gtd_list) {
+    if (!GTD_LISTS.includes(patch.gtd_list)) throw new Error(`invalid gtd_list: ${patch.gtd_list}`);
+    set('gtd_list', patch.gtd_list);
+    if (CLOSED.has(patch.gtd_list)) set('closed_at', new Date().toISOString());
+    diffs.push(`moved to ${patch.gtd_list}`);
+  }
+  if (!sets.length) return itemWithTags(item); // no change: no entry, no write
+  set('updated_at', new Date().toISOString());
+  db.prepare(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
+  if (diffs.length) {
+    logEntry(id, 'refreshed',
+      `Updated by the daily refresh: ${diffs.join('; ')}`, patch.note || '');
+  }
+  return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(id));
+}
+
 // Append a pure note entry (no change). Notes are never overwritten.
 function addNote(itemId, text) {
   if (!text || !text.trim()) throw new Error('note text is required');
@@ -263,7 +325,7 @@ function createArea(name) {
 }
 
 module.exports = {
-  db, GTD_LISTS, getState, createItem, updateItem, moveItem,
+  db, GTD_LISTS, normalizeText, getState, createItem, updateItem, refreshItem, moveItem,
   addTag, removeTag, addNote, setDate, getTimeline,
   getHistory: getTimeline, // back-compat alias
   createProject, updateProject, createArea,

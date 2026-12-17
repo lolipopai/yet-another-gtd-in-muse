@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS timeline (
   item_id    INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
   entry_type TEXT NOT NULL,  -- created | moved | date_changed | tag_added | tag_removed
                              -- | project_assigned | project_status | done | archived
-                             -- | reopened | edited | note
+                             -- | reopened | edited | refreshed | note
   detail     TEXT NOT NULL DEFAULT '',  -- what changed, e.g. "Date: 2026-12-12 -> 2026-12-19"
   note       TEXT NOT NULL DEFAULT '',  -- optional explanation attached to the change
   created_at TEXT NOT NULL DEFAULT (datetime('now'))

@@ -116,7 +116,13 @@ The refresh follows four rules:
   timelines you set are preserved.
 - Open items that vanish upstream are cleaned up; **Done and Archive items
   are permanent** and are never deleted or resurrected.
-- A timeline entry is written **only when an item actually changed**.
+- A timeline entry is written **only when an item actually changed** —
+  meaningfully: its date, area, GTD list, or project. A refresh that
+  merely rewords an item's detail writes no entry, and wording that is
+  unchanged in substance is kept verbatim rather than rewritten. The
+  refresh reuses existing wording unless the facts changed, and states
+  absolute dates ("by Dec 20") instead of relative countdowns ("in 3
+  days") that would force a rewording every day.
 
 ### Watch it work
 
