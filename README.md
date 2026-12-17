@@ -167,12 +167,15 @@ timeline open — every change and its reason in a single list.*
 
 ### Ask Muse buttons
 
-In the Muse Space build, every item's detail view has an **Ask Muse**
-button. One tap copies a ready-to-send prompt naming that item —
-`About my board item "Book dentist appointment", I want to update:` — so you
-can jump from looking at the board to talking about a specific entry
-without re-typing its title. A global **Chat with Muse** entry does the
-same for the board as a whole.
+At the top of the board, next to the tab bar, a global **Ask Muse**
+button names the tab currently open — **Ask Muse — Areas**,
+**Ask Muse — GTD lists**, or **Ask Muse — Projects**. One tap copies a
+ready-to-send prompt naming that tab (and the active tag filter, when
+one is set) — `About my Muse Dash — Areas tab, I want to chat:` — so
+you paste it into chat and finish the sentence, and the conversation
+starts with the right context. In the Muse Space build, every item's
+detail view has its own **Ask Muse** button doing the same for one
+entry: `About my board item "Book dentist appointment", I want to update:`.
 
 ## Why an agent + GTD
 

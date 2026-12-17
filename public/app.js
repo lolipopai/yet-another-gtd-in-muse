@@ -12,6 +12,47 @@ let view = 'areas';
 let tagFilter = null;
 let openItemId = null;
 
+const VIEW_LABELS = { areas: 'Areas', gtd: 'GTD lists', projects: 'Projects' };
+
+// The top-of-page Ask Muse prompt names the tab currently open (and the
+// tag filter, when one is set) so the chat starts with that context.
+// The board can't open the chat directly, so the button copies a
+// ready-made prompt to paste instead.
+const askPrompt = () =>
+  `About my Muse Dash — ${VIEW_LABELS[view]} tab${tagFilter ? `, filtered by tag "${tagFilter}"` : ''}, I want to chat: `;
+
+async function copyPrompt(text) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through to the textarea fallback
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function updateAskButton() {
+  const btn = document.getElementById('ask-Muse');
+  btn.textContent = `Ask Muse — ${VIEW_LABELS[view]}`;
+  btn.setAttribute('aria-label',
+    `Ask Muse: copy a prompt about the ${VIEW_LABELS[view]} tab to paste into chat`);
+}
+
 const api = async (method, url, body) => {
   const res = await fetch(url, {
     method,
@@ -81,6 +122,7 @@ function render() {
   document.getElementById('counts').textContent =
     `${state.counts.open} open · ${state.counts.done} done · ${state.counts.archived} archived`;
   document.querySelectorAll('#views button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  updateAskButton();
 
   const tf = document.getElementById('tag-filters');
   tf.innerHTML = '';
@@ -190,6 +232,12 @@ document.getElementById('d-note-form').onsubmit = async e => {
   if (input.value.trim()) { await api('POST', `/api/items/${openItemId}/notes`, { text: input.value }); input.value = ''; refresh(); }
 };
 document.querySelectorAll('#views button').forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
+document.getElementById('ask-Muse').onclick = async e => {
+  const btn = e.currentTarget;
+  const ok = await copyPrompt(askPrompt());
+  btn.textContent = ok ? 'Copied — paste into chat' : 'Copy failed';
+  setTimeout(updateAskButton, 2000);
+};
 document.getElementById('add-item').onsubmit = async e => {
   e.preventDefault();
   const f = new FormData(e.target);
