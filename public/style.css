@@ -17,6 +17,8 @@ input, select, textarea { font:inherit; padding:6px 8px; border:1px solid var(--
 main { display:flex; gap:14px; padding:6px 20px 30px; overflow-x:auto; align-items:flex-start; }
 .column { min-width:270px; max-width:320px; flex:1; }
 .column h2 { font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+.column h2 .group-toggle { display:flex; align-items:center; gap:6px; width:100%; padding:0; border:none; background:none; font:inherit; color:inherit; text-transform:inherit; letter-spacing:inherit; text-align:left; cursor:pointer; }
+.column h2 .chevron { font-size:12px; }
 .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:8px; cursor:pointer; }
 .card .headline { font-weight:600; font-size:14px; }
 .card.closed .headline { text-decoration: line-through; color:var(--muted); }

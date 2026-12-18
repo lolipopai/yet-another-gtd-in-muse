@@ -11,6 +11,14 @@ let state = null;
 let view = 'areas';
 let tagFilter = null;
 let openItemId = null;
+// GTD view: which groups are collapsed. Client-side view state only —
+// expanded by default, nothing persisted.
+const collapsedGroups = new Set();
+function toggleGroup(key) {
+  if (collapsedGroups.has(key)) collapsedGroups.delete(key);
+  else collapsedGroups.add(key);
+  render();
+}
 
 const VIEW_LABELS = { areas: 'Areas', gtd: 'GTD lists', projects: 'Projects' };
 
@@ -110,10 +118,23 @@ function card(item) {
   return el;
 }
 
-function column(title, items) {
+// groupKey is set only for GTD-list groups: their header (chevron, name,
+// count) is a collapse/expand toggle that hides or shows the items.
+function column(title, items, groupKey = null) {
   const col = document.createElement('section');
   col.className = 'column';
-  col.innerHTML = `<h2>${esc(title)} (${items.length})</h2>`;
+  if (!groupKey) {
+    col.innerHTML = `<h2>${esc(title)} (${items.length})</h2>`;
+  } else {
+    const collapsed = collapsedGroups.has(groupKey);
+    col.innerHTML = `<h2><button type="button" class="group-toggle"
+      aria-expanded="${!collapsed}"
+      aria-label="${collapsed ? 'Expand' : 'Collapse'} group: ${esc(title)}">
+      <span class="chevron" aria-hidden="true">${collapsed ? '▸' : '▾'}</span>
+      ${esc(title)} (${items.length})</button></h2>`;
+    col.querySelector('.group-toggle').onclick = () => toggleGroup(groupKey);
+    if (collapsed) return col;
+  }
   items.filter(visible).forEach(i => col.appendChild(card(i)));
   return col;
 }
@@ -145,7 +166,7 @@ function render() {
     board.appendChild(column('Archive', state.items.filter(i => i.gtd_list === 'archive')));
   } else if (view === 'gtd') {
     Object.entries(GTD_LABELS).forEach(([k, label]) =>
-      board.appendChild(column(label, state.items.filter(i => i.gtd_list === k))));
+      board.appendChild(column(label, state.items.filter(i => i.gtd_list === k), k)));
   } else {
     state.projects.forEach(p => {
       const items = state.items.filter(i => i.project_id === p.id);

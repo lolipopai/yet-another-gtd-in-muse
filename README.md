@@ -227,6 +227,10 @@ as a Muse Space they are exposed as named actions Muse calls directly.
 
 - **Items** grouped two ways: by **Areas** (Personal, Work, Home, …) and by
   **GTD lists** — Next Actions, Waiting For, Someday / Maybe, Done, Archive.
+- **Collapsible GTD groups**: in the GTD view, tapping a group's header
+  (chevron, name, item count) hides or shows its items, so a long Done or
+  Archive list can fold away. Groups start expanded, each toggles on its
+  own, and the state is client-side only — nothing is saved.
 - **Projects**: outcomes that need multiple actions. Items link to a project;
   the Projects view shows each project's items and status.
 - **Tags**: multiple free-form tags per item, with one-click tag filtering.
