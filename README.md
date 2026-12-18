@@ -116,6 +116,14 @@ The refresh follows four rules:
   timelines you set are preserved.
 - Open items that vanish upstream are cleaned up; **Done and Archive items
   are permanent** and are never deleted or resurrected.
+- **Finished items auto-close.** When the refresh verifies an item's
+  underlying commitment is done (its tracked item/goal was closed), it
+  sends an explicit close marker (`status: "done"` on the item refresh,
+  or the headline in a bulk `closedHeadlines` list) and the item moves
+  to Done with one "Closed by the daily refresh" timeline entry —
+  never silently deleted, never carried forward in Waiting For. The
+  refresh checks recently completed items explicitly rather than
+  re-listing them as waiting.
 - A timeline entry is written **only when an item actually changed** —
   meaningfully: its date, area, GTD list, or project. A refresh that
   merely rewords an item's detail writes no entry, and wording that is

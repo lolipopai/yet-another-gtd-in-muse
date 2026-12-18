@@ -199,6 +199,13 @@ function refreshItem(id, patch) {
   const item = db.prepare('SELECT * FROM items WHERE id = ?').get(id);
   if (!item) throw new Error('item not found');
   if (CLOSED.has(item.gtd_list)) return itemWithTags(item);
+  if (patch.status === 'done' || patch.closed === true) {
+    const now = new Date().toISOString();
+    db.prepare("UPDATE items SET gtd_list = 'done', closed_at = ?, updated_at = ? WHERE id = ?")
+      .run(now, now, id);
+    logEntry(id, 'done', 'Closed by the daily refresh', patch.note || '');
+    return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(id));
+  }
   const sets = [], vals = [], diffs = [];
   const set = (col, v) => { sets.push(`${col} = ?`); vals.push(v); };
 
@@ -237,6 +244,19 @@ function refreshItem(id, patch) {
       `Updated by the daily refresh: ${diffs.join('; ')}`, patch.note || '');
   }
   return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(id));
+}
+
+// Bulk auto-close by headline (a refresh snapshot's closedHeadlines):
+// each matched OPEN item moves to Done with one 'done' entry; already
+// closed or unknown headlines are skipped, nothing is deleted.
+function closeItemsByHeadline(headlines, note = '') {
+  const closed = [];
+  for (const headline of headlines || []) {
+    const item = db.prepare('SELECT * FROM items WHERE headline = ?').get(headline);
+    if (!item || CLOSED.has(item.gtd_list)) continue;
+    closed.push(refreshItem(item.id, { status: 'done', note }));
+  }
+  return closed;
 }
 
 // Append a pure note entry (no change). Notes are never overwritten.
@@ -325,7 +345,7 @@ function createArea(name) {
 }
 
 module.exports = {
-  db, GTD_LISTS, normalizeText, getState, createItem, updateItem, refreshItem, moveItem,
+  db, GTD_LISTS, normalizeText, getState, createItem, updateItem, refreshItem, closeItemsByHeadline, moveItem,
   addTag, removeTag, addNote, setDate, getTimeline,
   getHistory: getTimeline, // back-compat alias
   createProject, updateProject, createArea,
