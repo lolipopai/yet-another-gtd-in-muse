@@ -41,7 +41,7 @@ test('only the GTD view passes a group key', () => {
   const js = pub('app.js');
   const render = js.slice(js.indexOf('function render()'),
     js.indexOf('async function loadTimeline'));
-  // Next Actions … Archive each get their list key as the group key.
+  // Inbox … Archive each get their list key as the group key.
   assert.match(render,
     /column\(label, state\.items\.filter\(i => i\.gtd_list === k\), k\)/);
   // Areas and Projects columns stay plain headers (no group key):

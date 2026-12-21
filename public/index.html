@@ -30,10 +30,11 @@
   <form id="add-item">
     <input name="headline" placeholder="New item…" required>
     <select name="area_id" id="add-area"></select>
-    <select name="gtd_list">
-      <option value="next">Next Actions</option>
-      <option value="waiting">Waiting For</option>
-      <option value="someday">Someday / Maybe</option>
+    <select name="gtd_list" id="add-gtd">
+      <option value="inbox">Inbox</option>
+      <option value="doing">Doing</option>
+      <option value="sent">Sent</option>
+      <option value="delayed">Delayed</option>
     </select>
     <button type="submit">Add</button>
   </form>

@@ -35,12 +35,12 @@ test('refresh: meaningful change logs one refreshed entry with diff', () => {
   const item = store.createItem({ headline: 'Pay HOA', date: '2027-01-01' });
   const before = store.getTimeline(item.id).length;
 
-  store.refreshItem(item.id, { date: '2027-01-05', gtd_list: 'waiting' });
+  store.refreshItem(item.id, { date: '2027-01-05', gtd_list: 'sent' });
   const entries = store.getTimeline(item.id);
   assert.strictEqual(entries.length, before + 1);
   assert.strictEqual(entries[0].entry_type, 'refreshed');
   assert.match(entries[0].detail, /date 2027-01-01 -> 2027-01-05/);
-  assert.match(entries[0].detail, /moved to waiting/);
+  assert.match(entries[0].detail, /moved to sent/);
 });
 
 test('refresh: closed items are left untouched', () => {
@@ -48,7 +48,7 @@ test('refresh: closed items are left untouched', () => {
   store.updateItem(item.id, { gtd_list: 'done' });
   const before = store.getTimeline(item.id).length;
 
-  const out = store.refreshItem(item.id, { date: '2027-02-01', gtd_list: 'next' });
+  const out = store.refreshItem(item.id, { date: '2027-02-01', gtd_list: 'doing' });
   assert.strictEqual(out.gtd_list, 'done');
   assert.strictEqual(out.date, '2026-12-01');
   assert.strictEqual(store.getTimeline(item.id).length, before);

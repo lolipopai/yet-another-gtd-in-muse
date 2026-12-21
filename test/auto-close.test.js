@@ -13,7 +13,7 @@ process.env.GTD_DB = path.join(
 const store = require('../db');
 
 test('refresh status:done closes an open item with one done entry', () => {
-  const item = store.createItem({ headline: 'Trader Joe complaint', gtd_list: 'waiting' });
+  const item = store.createItem({ headline: 'Trader Joe complaint', gtd_list: 'sent' });
   const before = store.getTimeline(item.id).length;
   const out = store.refreshItem(item.id, { status: 'done', note: 'Check arrived' });
   assert.strictEqual(out.gtd_list, 'done');
@@ -28,7 +28,7 @@ test('refresh status:done closes an open item with one done entry', () => {
 });
 
 test('closeItemsByHeadline closes open matches, skips closed/unknown', () => {
-  const a = store.createItem({ headline: 'Close me', gtd_list: 'waiting' });
+  const a = store.createItem({ headline: 'Close me', gtd_list: 'sent' });
   const b = store.createItem({ headline: 'Already done' });
   store.updateItem(b.id, { gtd_list: 'done' });
   const bBefore = store.getTimeline(b.id).length;

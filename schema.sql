@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS items (
   headline   TEXT NOT NULL,
   detail     TEXT NOT NULL DEFAULT '',
   area_id    INTEGER REFERENCES areas(id),
-  gtd_list   TEXT NOT NULL DEFAULT 'next',     -- next | waiting | someday | done | archive
+  gtd_list   TEXT NOT NULL DEFAULT 'inbox',    -- inbox | doing | sent | delayed | done | archive
   project_id INTEGER REFERENCES projects(id),
   date       TEXT,                             -- optional YYYY-MM-DD
   sort_order INTEGER NOT NULL DEFAULT 0,
@@ -57,6 +57,14 @@ CREATE TABLE IF NOT EXISTS timeline (
   detail     TEXT NOT NULL DEFAULT '',  -- what changed, e.g. "Date: 2026-12-12 -> 2026-12-19"
   note       TEXT NOT NULL DEFAULT '',  -- optional explanation attached to the change
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- User settings as key/value rows. List display labels live here under
+-- 'label:<list-key>' (e.g. 'label:sent'); renaming a label never changes
+-- the underlying gtd_list key. Missing rows mean the default label.
+CREATE TABLE IF NOT EXISTS config (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_items_area    ON items(area_id, sort_order);

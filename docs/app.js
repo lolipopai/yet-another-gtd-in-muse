@@ -4,7 +4,8 @@
 // validation, same unified-timeline entries (every change plus its optional
 // note), same closed_at handling — so the demo behaves exactly like the
 // self-hosted app. No network calls are made.
-const GTD_LABELS = { next: 'Next Actions', waiting: 'Waiting For', someday: 'Someday / Maybe', done: 'Done', archive: 'Archive' };
+const DEFAULT_LABELS = { inbox: 'Inbox', doing: 'Doing', sent: 'Sent', delayed: 'Delayed', done: 'Done', archive: 'Archive' };
+const labels = () => ({ ...DEFAULT_LABELS, ...(state?.labels || {}) });
 const ENTRY_LABELS = {
   created: 'Created', moved: 'Moved', date_changed: 'Date changed',
   tag_added: 'Tag added', tag_removed: 'Tag removed',
@@ -19,14 +20,15 @@ let openItemId = null;
 
 // --- localStorage store (mirrors db.js) ---
 const LS_KEY = 'gtd-dash-demo-v2'; // v2: unified timeline (v1 data is discarded)
-const GTD_LISTS = ['next', 'waiting', 'someday', 'done', 'archive'];
+const GTD_LISTS = ['inbox', 'doing', 'sent', 'delayed', 'done', 'archive'];
+const LEGACY_LISTS = { next: 'doing', waiting: 'sent', someday: 'delayed' };
 const CLOSED = new Set(['done', 'archive']);
 
 // SQLite datetime('now') format, so timestamps read the same as the server app.
 const nowSql = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 
 function emptyDb() {
-  return { areas: [], projects: [], items: [], tags: [], item_tags: [], timeline: [],
+  return { areas: [], projects: [], items: [], tags: [], item_tags: [], timeline: [], labels: {},
            seq: { area: 0, project: 0, item: 0, tag: 0, timeline: 0 } };
 }
 
@@ -35,7 +37,15 @@ db = loadDb();
 function loadDb() {
   try {
     const raw = localStorage.getItem(LS_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      // Six-list migration for demo data saved by older versions.
+      parsed.labels = parsed.labels || {};
+      for (const item of parsed.items || []) {
+        if (LEGACY_LISTS[item.gtd_list]) item.gtd_list = LEGACY_LISTS[item.gtd_list];
+      }
+      return parsed;
+    }
   } catch (e) { /* storage unavailable or corrupt: fall through to a fresh seed */ }
   const fresh = emptyDb();
   seedDb(fresh);
@@ -67,7 +77,7 @@ function getState() {
   const tags = [...db.tags].sort((a, b) => a.name.localeCompare(b.name));
   const open = items.filter(i => !CLOSED.has(i.gtd_list));
   return {
-    areas, projects, items, tags,
+    areas, projects, items, tags, labels: getLabels(),
     counts: {
       open: open.length,
       done: items.filter(i => i.gtd_list === 'done').length,
@@ -82,7 +92,7 @@ function checkDate(date) {
   return date;
 }
 
-function createItem({ headline, detail = '', area_id = null, gtd_list = 'next', project_id = null, date = null, note = '' }) {
+function createItem({ headline, detail = '', area_id = null, gtd_list = 'inbox', project_id = null, date = null, note = '' }) {
   if (!headline || !headline.trim()) throw new Error('headline is required');
   if (!GTD_LISTS.includes(gtd_list)) throw new Error(`invalid gtd_list: ${gtd_list}`);
   date = checkDate(date);
@@ -232,6 +242,24 @@ function createArea(name) {
   return a;
 }
 
+function getLabels() {
+  const out = { ...DEFAULT_LABELS };
+  for (const [k, v] of Object.entries(db.labels || {})) {
+    if (GTD_LISTS.includes(k) && String(v).trim()) out[k] = v;
+  }
+  return out;
+}
+
+function setLabel(list, label) {
+  if (!GTD_LISTS.includes(list)) throw new Error(`invalid gtd_list: ${list}`);
+  label = String(label ?? '').trim();
+  if (!label) throw new Error('label is required');
+  if (label.length > 40) throw new Error('label is too long (max 40 characters)');
+  db.labels = db.labels || {};
+  db.labels[list] = label;
+  return getLabels();
+}
+
 // Same generic demo data as seed.js, built through the store functions so
 // timeline entries exist from the start.
 function seedDb(fresh) {
@@ -246,17 +274,17 @@ function seedDb(fresh) {
     (opts.tags || []).forEach(t => addTag(item.id, t));
     return item;
   };
-  const dentist = add('Book dentist appointment', { area_id: personal.id, gtd_list: 'next', date: '2026-12-18', tags: ['calls', 'health'] });
+  const dentist = add('Book dentist appointment', { area_id: personal.id, gtd_list: 'doing', date: '2026-12-18', tags: ['calls', 'health'] });
   setDate(dentist.id, '2026-12-21', 'Clinic only had morning slots that week; moved to the following Monday.');
   addNote(dentist.id, 'Ask about the chipped molar while booking.');
-  add('Renew library card', { area_id: personal.id, gtd_list: 'someday', tags: ['errands'] });
-  add('Prepare quarterly report draft', { area_id: work.id, gtd_list: 'next', tags: ['writing'] });
-  add('Waiting on vendor quote for laptops', { area_id: work.id, gtd_list: 'waiting', tags: ['waiting-on'] });
-  add('Measure kitchen cabinets', { area_id: home.id, gtd_list: 'next', project_id: kitchen.id, tags: ['errands'] });
-  add('Get three contractor bids', { area_id: home.id, gtd_list: 'waiting', project_id: kitchen.id });
-  add('Practice Spanish 15 minutes', { area_id: personal.id, gtd_list: 'next', project_id: spanish.id, tags: ['daily'] });
-  add('Fix leaky faucet', { area_id: home.id, gtd_list: 'next', tags: ['errands'] });
-  const done = add('File last month\'s receipts', { area_id: personal.id, gtd_list: 'next' });
+  add('Renew library card', { area_id: personal.id, gtd_list: 'delayed', tags: ['errands'] });
+  add('Prepare quarterly report draft', { area_id: work.id, gtd_list: 'doing', tags: ['writing'] });
+  add('Waiting on vendor quote for laptops', { area_id: work.id, gtd_list: 'sent', tags: ['waiting-on'] });
+  add('Measure kitchen cabinets', { area_id: home.id, gtd_list: 'doing', project_id: kitchen.id, tags: ['errands'] });
+  add('Get three contractor bids', { area_id: home.id, gtd_list: 'sent', project_id: kitchen.id });
+  add('Practice Spanish 15 minutes', { area_id: personal.id, gtd_list: 'doing', project_id: spanish.id, tags: ['daily'] });
+  add('Fix leaky faucet', { area_id: home.id, gtd_list: 'inbox', tags: ['errands'] });
+  const done = add('File last month\'s receipts', { area_id: personal.id, gtd_list: 'doing' });
   updateItem(done.id, { gtd_list: 'done', note: 'Filed with the December expenses.' });
 }
 
@@ -267,6 +295,7 @@ const api = async (method, url, body) => {
   let result;
   const itemMatch = url.match(/^\/api\/items\/(\d+)(\/.*)?$/);
   const projMatch = url.match(/^\/api\/projects\/(\d+)$/);
+  const labelMatch = url.match(/^\/api\/labels\/(\w+)$/);
   if (method === 'GET' && url === '/api/state') result = getState();
   else if (method === 'POST' && url === '/api/items') result = createItem(body || {});
   else if (method === 'POST' && url === '/api/projects') result = createProject(body || {});
@@ -282,6 +311,7 @@ const api = async (method, url, body) => {
     else if (method === 'DELETE' && tagMatch) result = removeTag(id, +tagMatch[1], body && body.note);
     else if (method === 'GET' && (rest === '/timeline' || rest === '/history')) result = getTimeline(id);
   } else if (method === 'PATCH' && projMatch) result = updateProject(+projMatch[1], body || {});
+  else if (method === 'PATCH' && labelMatch) result = setLabel(labelMatch[1], (body || {}).label);
   if (result === undefined) throw new Error(`unknown route: ${method} ${url}`);
   saveDb();
   return JSON.parse(JSON.stringify(result));
@@ -316,7 +346,7 @@ function card(item) {
     <div class="row">
       <span>${item.tags.map(t => `<span class="chip">${esc(t.name)}</span>`).join('')}
         ${item.date ? `<span class="chip date">${esc(item.date)}</span>` : ''}
-        ${closed(item) ? `<span class="chip closed">${GTD_LABELS[item.gtd_list]}</span>` : ''}
+        ${closed(item) ? `<span class="chip closed">${esc(labels()[item.gtd_list])}</span>` : ''}
         ${item.has_notes ? '<span class="note-dot">● notes</span>' : ''}</span>
       <span class="moves">
         <button data-move="up" title="Move up">↑</button>
@@ -333,10 +363,21 @@ function card(item) {
   return el;
 }
 
-function column(title, items) {
+function column(title, items, groupKey = null) {
   const col = document.createElement('section');
   col.className = 'column';
-  col.innerHTML = `<h2>${esc(title)} (${items.length})</h2>`;
+  col.innerHTML = `<h2>${esc(title)} (${items.length})${groupKey
+    ? ` <button type="button" class="group-rename" title="Rename this list"
+        aria-label="Rename list: ${esc(title)}">✎</button>` : ''}</h2>`;
+  if (groupKey) {
+    col.querySelector('.group-rename').onclick = async () => {
+      const label = prompt(`Rename list "${title}" to:`, title);
+      if (label && label.trim() && label.trim() !== title) {
+        await api('PATCH', `/api/labels/${groupKey}`, { label: label.trim() });
+        refresh();
+      }
+    };
+  }
   items.filter(visible).forEach(i => col.appendChild(card(i)));
   return col;
 }
@@ -359,15 +400,21 @@ function render() {
   const areaSel = document.getElementById('add-area');
   areaSel.innerHTML = state.areas.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
 
+  const addGtd = document.getElementById('add-gtd');
+  const addGtdValue = addGtd.value;
+  addGtd.innerHTML = ['inbox', 'doing', 'sent', 'delayed']
+    .map(k => `<option value="${k}">${esc(labels()[k])}</option>`).join('');
+  if (addGtdValue) addGtd.value = addGtdValue;
+
   const board = document.getElementById('board');
   board.innerHTML = '';
   if (view === 'areas') {
     state.areas.forEach(a => board.appendChild(column(a.name, state.items.filter(i => i.area_id === a.id && !closed(i)))));
-    board.appendChild(column('Done', state.items.filter(i => i.gtd_list === 'done')));
-    board.appendChild(column('Archive', state.items.filter(i => i.gtd_list === 'archive')));
+    board.appendChild(column(labels().done, state.items.filter(i => i.gtd_list === 'done')));
+    board.appendChild(column(labels().archive, state.items.filter(i => i.gtd_list === 'archive')));
   } else if (view === 'gtd') {
-    Object.entries(GTD_LABELS).forEach(([k, label]) =>
-      board.appendChild(column(label, state.items.filter(i => i.gtd_list === k))));
+    Object.entries(labels()).forEach(([k, label]) =>
+      board.appendChild(column(label, state.items.filter(i => i.gtd_list === k), k)));
   } else {
     state.projects.forEach(p => {
       const items = state.items.filter(i => i.project_id === p.id);
@@ -408,10 +455,10 @@ function fillDrawer(item) {
     mk('Mark done', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'done', note: takeChangeNote() }); refresh(); });
     mk('Archive', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'archive', note: takeChangeNote() }); refresh(); });
   } else {
-    mk('Reopen', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'next', note: takeChangeNote() }); refresh(); });
+    mk('Reopen', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'doing', note: takeChangeNote() }); refresh(); });
   }
   const gtd = document.getElementById('d-gtd');
-  gtd.innerHTML = Object.entries(GTD_LABELS).map(([k, l]) => `<option value="${k}" ${k === item.gtd_list ? 'selected' : ''}>${l}</option>`).join('');
+  gtd.innerHTML = Object.entries(labels()).map(([k, l]) => `<option value="${k}" ${k === item.gtd_list ? 'selected' : ''}>${esc(l)}</option>`).join('');
   gtd.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: gtd.value, note: takeChangeNote() }); refresh(); };
 
   const area = document.getElementById('d-area');

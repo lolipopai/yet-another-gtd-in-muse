@@ -14,10 +14,18 @@ const path = require('path');
 const DB_PATH = process.env.GTD_DB || path.join(__dirname, 'gtd.db');
 const db = new DatabaseSync(DB_PATH);
 db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
-migrate();
 
-const GTD_LISTS = ['next', 'waiting', 'someday', 'done', 'archive'];
+const GTD_LISTS = ['inbox', 'doing', 'sent', 'delayed', 'done', 'archive'];
+// Display labels are user-configurable (config table, 'label:<key>' rows);
+// the keys above are the stable identity and never change on rename.
+const DEFAULT_LABELS = {
+  inbox: 'Inbox', doing: 'Doing', sent: 'Sent',
+  delayed: 'Delayed', done: 'Done', archive: 'Archive',
+};
+// Pre-six-list keys, mapped in place by migrate() on startup.
+const LEGACY_LISTS = { next: 'doing', waiting: 'sent', someday: 'delayed' };
 const CLOSED = new Set(['done', 'archive']);
+migrate();
 
 // --- Migration from the pre-timeline schema (items.note + history table) ---
 function migrate() {
@@ -54,7 +62,7 @@ function migrate() {
       CREATE TABLE items_new (
         id INTEGER PRIMARY KEY AUTOINCREMENT, headline TEXT NOT NULL,
         detail TEXT NOT NULL DEFAULT '', area_id INTEGER REFERENCES areas(id),
-        gtd_list TEXT NOT NULL DEFAULT 'next', project_id INTEGER REFERENCES projects(id),
+        gtd_list TEXT NOT NULL DEFAULT 'inbox', project_id INTEGER REFERENCES projects(id),
         date TEXT, sort_order INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now')), closed_at TEXT);
@@ -67,6 +75,11 @@ function migrate() {
     `);
   } else if (!cols.includes('date')) {
     db.exec('ALTER TABLE items ADD COLUMN date TEXT');
+  }
+  // Six-list migration: next -> doing, waiting -> sent, someday -> delayed.
+  // Idempotent: after the first run no legacy keys remain.
+  for (const [from, to] of Object.entries(LEGACY_LISTS)) {
+    db.prepare('UPDATE items SET gtd_list = ? WHERE gtd_list = ?').run(to, from);
   }
   db.exec('PRAGMA foreign_keys = ON');
 }
@@ -102,7 +115,7 @@ function getState() {
   const tags = db.prepare('SELECT * FROM tags ORDER BY name').all();
   const open = items.filter(i => !CLOSED.has(i.gtd_list));
   return {
-    areas, projects, items, tags,
+    areas, projects, items, tags, labels: getLabels(),
     counts: {
       open: open.length,
       done: items.filter(i => i.gtd_list === 'done').length,
@@ -117,7 +130,7 @@ function checkDate(date) {
   return date;
 }
 
-function createItem({ headline, detail = '', area_id = null, gtd_list = 'next', project_id = null, date = null, note = '' }) {
+function createItem({ headline, detail = '', area_id = null, gtd_list = 'inbox', project_id = null, date = null, note = '' }) {
   if (!headline || !headline.trim()) throw new Error('headline is required');
   if (!GTD_LISTS.includes(gtd_list)) throw new Error(`invalid gtd_list: ${gtd_list}`);
   date = checkDate(date);
@@ -344,8 +357,32 @@ function createArea(name) {
   return db.prepare('SELECT * FROM areas WHERE id = ?').get(info.lastInsertRowid);
 }
 
+// --- Configurable list labels -------------------------------------------
+// Labels are display-only: items always store the stable list key, so a
+// rename touches one config row and nothing else.
+function getLabels() {
+  const labels = { ...DEFAULT_LABELS };
+  for (const row of db.prepare("SELECT key, value FROM config WHERE key LIKE 'label:%'").all()) {
+    const list = row.key.slice('label:'.length);
+    if (GTD_LISTS.includes(list) && row.value.trim()) labels[list] = row.value;
+  }
+  return labels;
+}
+
+function setLabel(list, label) {
+  if (!GTD_LISTS.includes(list)) throw new Error(`invalid gtd_list: ${list}`);
+  label = String(label ?? '').trim();
+  if (!label) throw new Error('label is required');
+  if (label.length > 40) throw new Error('label is too long (max 40 characters)');
+  db.prepare(`INSERT INTO config (key, value) VALUES (?, ?)
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+    .run(`label:${list}`, label);
+  return getLabels();
+}
+
 module.exports = {
-  db, GTD_LISTS, normalizeText, getState, createItem, updateItem, refreshItem, closeItemsByHeadline, moveItem,
+  db, GTD_LISTS, DEFAULT_LABELS, normalizeText, getState, createItem, updateItem, refreshItem, closeItemsByHeadline, moveItem,
+  getLabels, setLabel,
   addTag, removeTag, addNote, setDate, getTimeline,
   getHistory: getTimeline, // back-compat alias
   createProject, updateProject, createArea,

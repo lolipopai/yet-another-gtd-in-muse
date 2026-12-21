@@ -25,7 +25,7 @@ read, in this order:
 ## 2. Create the Space
 
 Create a **fullstack** Space with the tables from `schema.sql`:
-`areas`, `projects`, `items`, `tags`, `item_tags`, `timeline`.
+`areas`, `projects`, `items`, `tags`, `item_tags`, `timeline`, `config`.
 
 Non-negotiable data rules (from `db.js`):
 
@@ -39,6 +39,12 @@ Non-negotiable data rules (from `db.js`):
 - Date changes log `date_changed` with old → new in `detail`.
 - Done/Archive items are permanent: they leave open counts and are never
   deleted or resurrected by refresh.
+- GTD list keys are stable (`inbox`/`doing`/`sent`/`delayed`/`done`/
+  `archive`); display labels are user-configurable via the `config` table
+  (`label:<key>` rows, defaults Inbox/Doing/Sent/Delayed/Done/Archive).
+  Renaming a label never changes items. New items default to Inbox;
+  reopening goes to Doing. Older five-list data migrates in place:
+  next→doing, waiting→sent, someday→delayed.
 
 ## 3. Expose these actions
 
@@ -56,6 +62,7 @@ conventions, semantics must match):
 | assign project | Link an item to a project, or create the project |
 | mark done / archive / reopen | Close or revive an item; optional `note` |
 | get timeline | One item's entries, newest first |
+| rename list label | Change a list's display name; the key never changes |
 
 These actions are how *you*, the agent, will operate the board from chat
 after the build. If an action is missing, the collaboration loop in the
@@ -66,7 +73,8 @@ README breaks.
 Reproduce `public/` behavior:
 
 - **Three views**: Areas (grouped by life area), GTD (Inbox, Doing, Sent,
-  Delayed, Done, Archive), Projects. Plus a tag
+  Delayed, Done, Archive — labels renameable via the ✎ on each group
+  header), Projects. Plus a tag
   filter.
 - **Item detail sheet**: headline, detail, date (editable), area/GTD list,
   project, tags, move controls (↑/↓, Mark done / Archive / Reopen), and

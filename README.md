@@ -226,6 +226,7 @@ Everything the UI can do, the agent can do through the same operations:
 | Tag / untag      | Add or remove free-form tags                              |
 | Assign project   | Link an item to a project, or create the project          |
 | Mark done / archive / reopen | Close or revive an item, logged with its reason |
+| Rename list label | Change a GTD list's display name; the key never changes |
 | Get timeline     | Read an item's full timeline                              |
 
 The REST endpoints behind these are listed under [Data model](#data-model);
@@ -235,6 +236,10 @@ as a Muse Space they are exposed as named actions Muse calls directly.
 
 - **Items** grouped two ways: by **Areas** (Personal, Work, Home, …) and by
   **GTD lists** — Inbox, Doing, Sent, Delayed, Done, Archive.
+- **Renameable list labels**: the six lists (Inbox, Doing, Sent, Delayed,
+  Done, Archive) are stable keys; their display names are yours to change —
+  click the ✎ next to a group header in the GTD view, or
+  `PATCH /api/labels/:list`. Renaming touches one config row, never items.
 - **Collapsible GTD groups**: in the GTD view, tapping a group's header
   (chevron, name, item count) hides or shows its items, so a long Done or
   Archive list can fold away. Groups start expanded, each toggles on its
@@ -279,6 +284,7 @@ SQLite tables (see `schema.sql`):
 | `items`     | Tasks: headline, detail, area, GTD list, project, date, order  |
 | `tags` / `item_tags` | Free-form tags, many-to-many with items               |
 | `timeline`  | Append-only per-item entries: `entry_type`, `detail` (what changed), `note` (why) |
+| `config`    | Key/value settings; list display labels under `label:<list-key>` |
 
 Timeline entry types: `created`, `moved`, `date_changed`, `tag_added`,
 `tag_removed`, `project_assigned`, `project_status`, `done`, `archived`,
@@ -303,13 +309,17 @@ timeline entry the change produces:
   (`/history` remains as an alias)
 - `POST /api/projects`, `PATCH /api/projects/:id` (a status change logs a
   `project_status` entry on every item in the project), `POST /api/areas`
+- `PATCH /api/labels/:list` — rename a list's display label
+  (`{ "label": "Handed off" }`); `GET /api/state` returns current `labels`
 
 **Upgrading an older database**: databases from before the unified
 timeline (an `items.note` column plus a `history` table) are migrated
 automatically on server start — history rows become timeline entries with
-mapped types, and each item's old note becomes a `note` entry. The static
-demo uses a versioned localStorage key (`gtd-dash-demo-v2`); older demo
-data is simply replaced by a fresh seed.
+mapped types, and each item's old note becomes a `note` entry. Databases
+from the old five-list system (Next Actions / Waiting For / Someday-Maybe)
+are likewise migrated in place to the six lists: `next` → Doing,
+`waiting` → Sent, `someday` → Delayed, and new items default to Inbox.
+The static demo migrates its saved localStorage data the same way.
 
 ## License
 

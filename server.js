@@ -38,5 +38,8 @@ app.patch('/api/projects/:id', wrap(req => store.updateProject(+req.params.id, r
 
 app.post('/api/areas', wrap(req => store.createArea(req.body.name)));
 
+// Rename a GTD list's display label (key stays inbox/doing/sent/...).
+app.patch('/api/labels/:list', wrap(req => store.setLabel(req.params.list, req.body.label)));
+
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`gtd-dash listening on http://localhost:${PORT}`));

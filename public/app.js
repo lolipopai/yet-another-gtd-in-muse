@@ -1,5 +1,9 @@
 // gtd-dash frontend: vanilla JS, no build step.
-const GTD_LABELS = { next: 'Next Actions', waiting: 'Waiting For', someday: 'Someday / Maybe', done: 'Done', archive: 'Archive' };
+// Display labels come from the API (state.labels) so users can rename
+// lists; these defaults only cover the moment before state loads. The
+// underlying keys (inbox/doing/sent/delayed/done/archive) never change.
+const DEFAULT_LABELS = { inbox: 'Inbox', doing: 'Doing', sent: 'Sent', delayed: 'Delayed', done: 'Done', archive: 'Archive' };
+const labels = () => ({ ...DEFAULT_LABELS, ...(state?.labels || {}) });
 const ENTRY_LABELS = {
   created: 'Created', moved: 'Moved', date_changed: 'Date changed',
   tag_added: 'Tag added', tag_removed: 'Tag removed',
@@ -101,7 +105,7 @@ function card(item) {
     <div class="row">
       <span>${item.tags.map(t => `<span class="chip">${esc(t.name)}</span>`).join('')}
         ${item.date ? `<span class="chip date">${esc(item.date)}</span>` : ''}
-        ${closed(item) ? `<span class="chip closed">${GTD_LABELS[item.gtd_list]}</span>` : ''}
+        ${closed(item) ? `<span class="chip closed">${esc(labels()[item.gtd_list])}</span>` : ''}
         ${item.has_notes ? '<span class="note-dot">● notes</span>' : ''}</span>
       <span class="moves">
         <button data-move="up" title="Move up">↑</button>
@@ -131,8 +135,17 @@ function column(title, items, groupKey = null) {
       aria-expanded="${!collapsed}"
       aria-label="${collapsed ? 'Expand' : 'Collapse'} group: ${esc(title)}">
       <span class="chevron" aria-hidden="true">${collapsed ? '▸' : '▾'}</span>
-      ${esc(title)} (${items.length})</button></h2>`;
+      ${esc(title)} (${items.length})</button>
+      <button type="button" class="group-rename" title="Rename this list"
+        aria-label="Rename list: ${esc(title)}">✎</button></h2>`;
     col.querySelector('.group-toggle').onclick = () => toggleGroup(groupKey);
+    col.querySelector('.group-rename').onclick = async () => {
+      const label = prompt(`Rename list "${title}" to:`, title);
+      if (label && label.trim() && label.trim() !== title) {
+        await api('PATCH', `/api/labels/${groupKey}`, { label: label.trim() });
+        refresh();
+      }
+    };
     if (collapsed) return col;
   }
   items.filter(visible).forEach(i => col.appendChild(card(i)));
@@ -158,14 +171,20 @@ function render() {
   const areaSel = document.getElementById('add-area');
   areaSel.innerHTML = state.areas.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
 
+  const addGtd = document.getElementById('add-gtd');
+  const addGtdValue = addGtd.value;
+  addGtd.innerHTML = ['inbox', 'doing', 'sent', 'delayed']
+    .map(k => `<option value="${k}">${esc(labels()[k])}</option>`).join('');
+  if (addGtdValue) addGtd.value = addGtdValue;
+
   const board = document.getElementById('board');
   board.innerHTML = '';
   if (view === 'areas') {
     state.areas.forEach(a => board.appendChild(column(a.name, state.items.filter(i => i.area_id === a.id && !closed(i)))));
-    board.appendChild(column('Done', state.items.filter(i => i.gtd_list === 'done')));
-    board.appendChild(column('Archive', state.items.filter(i => i.gtd_list === 'archive')));
+    board.appendChild(column(labels().done, state.items.filter(i => i.gtd_list === 'done')));
+    board.appendChild(column(labels().archive, state.items.filter(i => i.gtd_list === 'archive')));
   } else if (view === 'gtd') {
-    Object.entries(GTD_LABELS).forEach(([k, label]) =>
+    Object.entries(labels()).forEach(([k, label]) =>
       board.appendChild(column(label, state.items.filter(i => i.gtd_list === k), k)));
   } else {
     state.projects.forEach(p => {
@@ -207,10 +226,10 @@ function fillDrawer(item) {
     mk('Mark done', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'done', note: takeChangeNote() }); refresh(); });
     mk('Archive', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'archive', note: takeChangeNote() }); refresh(); });
   } else {
-    mk('Reopen', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'next', note: takeChangeNote() }); refresh(); });
+    mk('Reopen', async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: 'doing', note: takeChangeNote() }); refresh(); });
   }
   const gtd = document.getElementById('d-gtd');
-  gtd.innerHTML = Object.entries(GTD_LABELS).map(([k, l]) => `<option value="${k}" ${k === item.gtd_list ? 'selected' : ''}>${l}</option>`).join('');
+  gtd.innerHTML = Object.entries(labels()).map(([k, l]) => `<option value="${k}" ${k === item.gtd_list ? 'selected' : ''}>${esc(l)}</option>`).join('');
   gtd.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: gtd.value, note: takeChangeNote() }); refresh(); };
 
   const area = document.getElementById('d-area');
