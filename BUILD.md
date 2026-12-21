@@ -65,8 +65,8 @@ README breaks.
 
 Reproduce `public/` behavior:
 
-- **Three views**: Areas (grouped by life area), GTD (Next Actions,
-  Waiting For, Someday / Maybe, Done, Archive), Projects. Plus a tag
+- **Three views**: Areas (grouped by life area), GTD (Inbox, Doing, Sent,
+  Delayed, Done, Archive), Projects. Plus a tag
   filter.
 - **Item detail sheet**: headline, detail, date (editable), area/GTD list,
   project, tags, move controls (↑/↓, Mark done / Archive / Reopen), and

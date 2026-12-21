@@ -121,7 +121,7 @@ The refresh follows four rules:
   sends an explicit close marker (`status: "done"` on the item refresh,
   or the headline in a bulk `closedHeadlines` list) and the item moves
   to Done with one "Closed by the daily refresh" timeline entry —
-  never silently deleted, never carried forward in Waiting For. The
+  never silently deleted, never carried forward in Sent. The
   refresh checks recently completed items explicitly rather than
   re-listing them as waiting.
 - A timeline entry is written **only when an item actually changed** —
@@ -158,7 +158,7 @@ like conversation:
 > your reason attached. This Saturday is clear for the performance.
 
 > **You:** I sent the email to the organizer, cc'd my kid.
-> **Muse:** Logged. The item is now in Waiting For with a note recording
+> **Muse:** Logged. The item is now in Sent with a note recording
 > the send; I'll check for a reply on Wednesday and draft the follow-up
 > when it lands.
 
@@ -209,7 +209,7 @@ done. All you paste into Muse is one line:
 > https://github.com/lolipopai/yet-another-gtd-in-muse — follow the
 > repo's BUILD.md.
 
-Once built, updates are just conversation: "move that to Waiting For",
+Once built, updates are just conversation: "move that to Sent",
 "add a note that the vendor replied", "close the trip item — booked".
 
 ## Actions API
@@ -234,7 +234,7 @@ as a Muse Space they are exposed as named actions Muse calls directly.
 ## Features
 
 - **Items** grouped two ways: by **Areas** (Personal, Work, Home, …) and by
-  **GTD lists** — Next Actions, Waiting For, Someday / Maybe, Done, Archive.
+  **GTD lists** — Inbox, Doing, Sent, Delayed, Done, Archive.
 - **Collapsible GTD groups**: in the GTD view, tapping a group's header
   (chevron, name, item count) hides or shows its items, so a long Done or
   Archive list can fold away. Groups start expanded, each toggles on its
