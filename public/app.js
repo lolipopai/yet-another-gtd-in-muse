@@ -9,20 +9,36 @@ const ENTRY_LABELS = {
   tag_added: 'Tag added', tag_removed: 'Tag removed',
   project_assigned: 'Project', project_status: 'Project status',
   done: 'Done', archived: 'Archived', reopened: 'Reopened',
-  edited: 'Edited', note: 'Note',
+  edited: 'Edited', refreshed: 'Refreshed', note: 'Note',
 };
 let state = null;
-let view = 'areas';
+let view = 'gtd';
 let tagFilter = null;
 let openItemId = null;
-// GTD view: which groups are collapsed. Client-side view state only —
-// expanded by default, nothing persisted.
+// Which groups are collapsed. Client-side view state only — expanded by
+// default, nothing persisted. expandedGroups records explicit expansions
+// of groups that start folded (the done projects section), so they stay open for the
+// session once the user unfolds them.
 const collapsedGroups = new Set();
-function toggleGroup(key) {
-  if (collapsedGroups.has(key)) collapsedGroups.delete(key);
-  else collapsedGroups.add(key);
+const expandedGroups = new Set();
+const isCollapsed = (key, defaultCollapsed = false) =>
+  expandedGroups.has(key) ? false : collapsedGroups.has(key) || defaultCollapsed;
+function toggleGroup(key, defaultCollapsed = false) {
+  if (isCollapsed(key, defaultCollapsed)) {
+    collapsedGroups.delete(key);
+    expandedGroups.add(key);
+  } else {
+    expandedGroups.delete(key);
+    collapsedGroups.add(key);
+  }
   render();
+  // render() rebuilt the header that was just pressed: hand focus back so
+  // keyboard users keep their place.
+  document.querySelector(`[data-group="${key}"]`)?.focus({ preventScroll: true });
 }
+// Horizontal scroll per project section, by section key. render() rebuilds
+// the rows, so the position is saved before and restored after.
+const sectionScroll = new Map();
 
 const VIEW_LABELS = { areas: 'Areas', gtd: 'GTD lists', projects: 'Projects' };
 
@@ -95,7 +111,9 @@ function takeChangeNote() {
   return v || undefined;
 }
 
-function card(item) {
+// `scope` is the kind of column the card sits in, so ↑/↓ trade places with
+// the neighbor shown there.
+function card(item, scope) {
   const el = document.createElement('div');
   el.className = 'card' + (closed(item) ? ' closed' : '');
   const proj = state.projects.find(p => p.id === item.project_id);
@@ -116,40 +134,78 @@ function card(item) {
   el.addEventListener('click', () => openDrawer(item.id));
   el.querySelectorAll('[data-move]').forEach(b => b.addEventListener('click', async e => {
     e.stopPropagation();
-    await api('POST', `/api/items/${item.id}/move`, { direction: b.dataset.move, scope: view === 'gtd' ? 'gtd' : 'area' });
+    await api('POST', `/api/items/${item.id}/move`, { direction: b.dataset.move, scope });
     refresh();
   }));
   return el;
 }
 
-// groupKey is set only for GTD-list groups: their header (chevron, name,
-// count) is a collapse/expand toggle that hides or shows the items.
-function column(title, items, groupKey = null) {
+// Every column header (chevron, name, count) is a collapse/expand toggle
+// that hides or shows its items — GTD lists, areas, and projects alike,
+// so a long board folds down to what matters. The rename (✎) button is
+// GTD-list only: list labels are renameable, area/project names are not
+// renamed from here.
+function column(title, items, groupKey = null, { rename = false, scope = 'gtd' } = {}) {
   const col = document.createElement('section');
   col.className = 'column';
   if (!groupKey) {
     col.innerHTML = `<h2>${esc(title)} (${items.length})</h2>`;
   } else {
-    const collapsed = collapsedGroups.has(groupKey);
-    col.innerHTML = `<h2><button type="button" class="group-toggle"
+    const collapsed = isCollapsed(groupKey);
+    col.innerHTML = `<h2><button type="button" class="group-toggle" data-group="${esc(groupKey)}"
       aria-expanded="${!collapsed}"
       aria-label="${collapsed ? 'Expand' : 'Collapse'} group: ${esc(title)}">
       <span class="chevron" aria-hidden="true">${collapsed ? '▸' : '▾'}</span>
-      ${esc(title)} (${items.length})</button>
+      ${esc(title)} (${items.length})</button>${rename ? `
       <button type="button" class="group-rename" title="Rename this list"
-        aria-label="Rename list: ${esc(title)}">✎</button></h2>`;
+        aria-label="Rename list: ${esc(title)}">✎</button>` : ''}</h2>`;
     col.querySelector('.group-toggle').onclick = () => toggleGroup(groupKey);
-    col.querySelector('.group-rename').onclick = async () => {
-      const label = prompt(`Rename list "${title}" to:`, title);
-      if (label && label.trim() && label.trim() !== title) {
-        await api('PATCH', `/api/labels/${groupKey}`, { label: label.trim() });
-        refresh();
-      }
-    };
+    if (rename) {
+      col.querySelector('.group-rename').onclick = async () => {
+        const label = prompt(`Rename list "${title}" to:`, title);
+        if (label && label.trim() && label.trim() !== title) {
+          await api('PATCH', `/api/labels/${groupKey}`, { label: label.trim() });
+          refresh();
+        }
+      };
+    }
     if (collapsed) return col;
   }
-  items.filter(visible).forEach(i => col.appendChild(card(i)));
+  items.filter(visible).forEach(i => col.appendChild(card(i, scope)));
   return col;
+}
+
+// Projects view section (Ongoing / Done & archived): a foldable heading
+// over a row of project columns. Done & archived starts folded away —
+// finished work should not compete for attention — and expands on tap.
+// Closing a project does not close its items, so the heading of that
+// section counts any still open: folding must not hide unfinished work.
+function projectSection(title, projects, sectionKey, defaultCollapsed, extraColumn = null) {
+  const section = document.createElement('section');
+  section.className = 'project-section';
+  const collapsed = isCollapsed(sectionKey, defaultCollapsed);
+  const ids = new Set(projects.map(p => p.id));
+  const open = defaultCollapsed
+    ? state.items.filter(i => ids.has(i.project_id) && !closed(i)).length : 0;
+  const openLabel = open ? ` · ${open} open item${open === 1 ? '' : 's'}` : '';
+  section.innerHTML = `<h2><button type="button" class="group-toggle" data-group="${esc(sectionKey)}"
+    aria-expanded="${!collapsed}"
+    aria-label="${collapsed ? 'Expand' : 'Collapse'} section: ${esc(title)}${openLabel}">
+    <span class="chevron" aria-hidden="true">${collapsed ? '▸' : '▾'}</span>
+    ${esc(title)} (${projects.length})${openLabel}</button></h2>`;
+  section.querySelector('.group-toggle').onclick = () => toggleGroup(sectionKey, defaultCollapsed);
+  if (!collapsed) {
+    const row = document.createElement('div');
+    row.className = 'project-columns';
+    row.dataset.section = sectionKey;
+    projects.forEach(p => {
+      const items = state.items.filter(i => i.project_id === p.id);
+      row.appendChild(column(`${p.name} [${p.status}]`, items, `project:${p.id}`, { scope: 'project' }));
+    });
+    if (extraColumn) row.appendChild(extraColumn);
+    section.appendChild(row);
+  }
+  return section;
 }
 
 function render() {
@@ -169,7 +225,9 @@ function render() {
   });
 
   const areaSel = document.getElementById('add-area');
+  const areaValue = areaSel.value;
   areaSel.innerHTML = state.areas.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
+  if (areaValue) areaSel.value = areaValue;
 
   const addGtd = document.getElementById('add-gtd');
   const addGtdValue = addGtd.value;
@@ -178,20 +236,26 @@ function render() {
   if (addGtdValue) addGtd.value = addGtdValue;
 
   const board = document.getElementById('board');
+  board.querySelectorAll('.project-columns').forEach(r => sectionScroll.set(r.dataset.section, r.scrollLeft));
   board.innerHTML = '';
+  board.className = view === 'projects' ? 'projects-view' : '';
   if (view === 'areas') {
-    state.areas.forEach(a => board.appendChild(column(a.name, state.items.filter(i => i.area_id === a.id && !closed(i)))));
-    board.appendChild(column(labels().done, state.items.filter(i => i.gtd_list === 'done')));
-    board.appendChild(column(labels().archive, state.items.filter(i => i.gtd_list === 'archive')));
+    state.areas.forEach(a => board.appendChild(column(a.name, state.items.filter(i => i.area_id === a.id && !closed(i)), `area:${a.id}`, { scope: 'area' })));
+    // Items with no area would otherwise be missing from this view entirely.
+    const noArea = state.items.filter(i => i.area_id == null && !closed(i));
+    if (noArea.length) board.appendChild(column('No area', noArea, 'area:none', { scope: 'area' }));
+    board.appendChild(column(labels().done, state.items.filter(i => i.gtd_list === 'done'), 'area:done'));
+    board.appendChild(column(labels().archive, state.items.filter(i => i.gtd_list === 'archive'), 'area:archive'));
   } else if (view === 'gtd') {
     Object.entries(labels()).forEach(([k, label]) =>
-      board.appendChild(column(label, state.items.filter(i => i.gtd_list === k), k)));
+      board.appendChild(column(label, state.items.filter(i => i.gtd_list === k), k, { rename: true })));
   } else {
-    state.projects.forEach(p => {
-      const items = state.items.filter(i => i.project_id === p.id);
-      board.appendChild(column(`${p.name} [${p.status}]`, items));
-    });
-    board.appendChild(column('No project', state.items.filter(i => !i.project_id && !closed(i))));
+    const ongoing = state.projects.filter(p => p.status !== 'done' && p.status !== 'archived');
+    const done = state.projects.filter(p => p.status === 'done' || p.status === 'archived');
+    board.appendChild(projectSection('Ongoing', ongoing, 'projects:ongoing', false,
+      column('No project', state.items.filter(i => !i.project_id && !closed(i)), 'project:none', { scope: 'project' })));
+    board.appendChild(projectSection('Done & archived', done, 'projects:done', true));
+    board.querySelectorAll('.project-columns').forEach(r => { r.scrollLeft = sectionScroll.get(r.dataset.section) || 0; });
   }
   if (openItemId) fillDrawer(state.items.find(i => i.id === openItemId));
 }
@@ -207,7 +271,14 @@ async function loadTimeline(id) {
     </li>`).join('');
 }
 
+// Unsent text belongs to the item it was typed on: clear it when the drawer
+// changes item, or it would be saved permanently on the wrong one.
+function clearDrawerInputs() {
+  ['d-change-note', 'd-note-input', 'd-tag-input'].forEach(i => { document.getElementById(i).value = ''; });
+}
+
 async function openDrawer(id) {
+  if (id !== openItemId) clearDrawerInputs();
   openItemId = id;
   document.getElementById('drawer').hidden = false;
   fillDrawer(state.items.find(i => i.id === id));
@@ -233,7 +304,7 @@ function fillDrawer(item) {
   gtd.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: gtd.value, note: takeChangeNote() }); refresh(); };
 
   const area = document.getElementById('d-area');
-  area.innerHTML = state.areas.map(a => `<option value="${a.id}" ${a.id === item.area_id ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+  area.innerHTML = (item.area_id == null ? '<option value="" selected disabled>— none —</option>' : '') + state.areas.map(a => `<option value="${a.id}" ${a.id === item.area_id ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
   area.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { area_id: +area.value, note: takeChangeNote() }); refresh(); };
 
   const proj = document.getElementById('d-project');
@@ -260,6 +331,7 @@ function fillDrawer(item) {
 
 document.getElementById('drawer-close').onclick = () => {
   document.getElementById('drawer').hidden = true; openItemId = null;
+  clearDrawerInputs();
 };
 document.getElementById('d-tag-form').onsubmit = async e => {
   e.preventDefault();
@@ -281,7 +353,7 @@ document.getElementById('ask-Muse').onclick = async e => {
 document.getElementById('add-item').onsubmit = async e => {
   e.preventDefault();
   const f = new FormData(e.target);
-  await api('POST', '/api/items', { headline: f.get('headline'), area_id: +f.get('area_id'), gtd_list: f.get('gtd_list') });
+  await api('POST', '/api/items', { headline: f.get('headline'), area_id: f.get('area_id') ? +f.get('area_id') : null, gtd_list: f.get('gtd_list') });
   e.target.reset(); refresh();
 };
 document.getElementById('add-project').onsubmit = async e => {
@@ -290,5 +362,8 @@ document.getElementById('add-project').onsubmit = async e => {
   await api('POST', '/api/projects', { name: f.get('name') });
   e.target.reset(); refresh();
 };
+
+// A failed action must say so instead of looking like nothing happened.
+window.addEventListener('unhandledrejection', e => alert(`That didn't work: ${e.reason?.message || e.reason}`));
 
 refresh();

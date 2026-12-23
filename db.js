@@ -1,4 +1,4 @@
-// Data layer for gtd-dash. SQLite via Node's built-in node:sqlite (Node >= 22.5).
+// Data layer for gtd-dash. SQLite via Node's built-in node:sqlite (Node >= 22.13).
 // To move to Supabase/Postgres later, reimplement the functions in this file
 // against the Supabase client or pg — the API surface in server.js stays the same.
 //
@@ -25,6 +25,9 @@ const DEFAULT_LABELS = {
 // Pre-six-list keys, mapped in place by migrate() on startup.
 const LEGACY_LISTS = { next: 'doing', waiting: 'sent', someday: 'delayed' };
 const CLOSED = new Set(['done', 'archive']);
+const PROJECT_STATUSES = ['active', 'done', 'archived'];
+// moveItem scope -> the item field that defines its column.
+const MOVE_COLUMNS = { area: 'area_id', gtd: 'gtd_list', project: 'project_id' };
 migrate();
 
 // --- Migration from the pre-timeline schema (items.note + history table) ---
@@ -32,6 +35,17 @@ function migrate() {
   // FK enforcement off during migration: rebuilding items would otherwise
   // cascade-delete the timeline rows that reference it.
   db.exec('PRAGMA foreign_keys = OFF');
+  // One transaction: an interrupted upgrade must leave the old database
+  // intact, never half-copied. (The pragma has no effect inside one.)
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    migrateTables();
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  db.exec('PRAGMA foreign_keys = ON');
+}
+
+function migrateTables() {
   const cols = db.prepare("PRAGMA table_info(items)").all().map(c => c.name);
   const hasHistory = db.prepare(
     "SELECT name FROM sqlite_master WHERE type='table' AND name='history'").get();
@@ -81,16 +95,32 @@ function migrate() {
   for (const [from, to] of Object.entries(LEGACY_LISTS)) {
     db.prepare('UPDATE items SET gtd_list = ? WHERE gtd_list = ?').run(to, from);
   }
-  db.exec('PRAGMA foreign_keys = ON');
 }
 
 // Wording comparison for refresh noise control: text that differs only
 // in case, whitespace, or punctuation is the SAME text. A refresh that
 // merely rephrases an item must not rewrite the stored wording or earn
 // a timeline entry; only a normalized difference is new substance.
+// Currency, percent, plus, and a minus sign before a number carry meaning
+// ($50 is not €50), so they are kept.
 function normalizeText(s) {
-  return String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return String(s ?? '').toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{Sc}%+-]|(?<=[\p{L}\p{N}])-|-(?!\p{N})/gu, ' ')
+    .replace(/\s+/g, ' ').trim();
 }
+
+// Run a mutation as one transaction. The change and the timeline entry that
+// records it land together or not at all, so a rejected patch can never
+// leave an entry for something that did not happen. Applied at the exports;
+// functions in this file call each other unwrapped, so it never nests.
+const atomic = fn => (...args) => {
+  db.exec('BEGIN');
+  try {
+    const out = fn(...args);
+    db.exec('COMMIT');
+    return out;
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+};
 
 function logEntry(itemId, entryType, detail = '', note = '') {
   db.prepare('INSERT INTO timeline (item_id, entry_type, detail, note) VALUES (?, ?, ?, ?)')
@@ -126,7 +156,12 @@ function getState() {
 
 function checkDate(date) {
   if (date == null || date === '') return null;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`invalid date: ${date} (want YYYY-MM-DD)`);
+  // Must be a real calendar day: an impossible date (2026-02-31) would never
+  // compare as arrived, so a Delayed item carrying one would never wake.
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : null;
+  if (!day || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== date) {
+    throw new Error(`invalid date: ${date} (want a real YYYY-MM-DD day)`);
+  }
   return date;
 }
 
@@ -134,7 +169,8 @@ function createItem({ headline, detail = '', area_id = null, gtd_list = 'inbox',
   if (!headline || !headline.trim()) throw new Error('headline is required');
   if (!GTD_LISTS.includes(gtd_list)) throw new Error(`invalid gtd_list: ${gtd_list}`);
   date = checkDate(date);
-  const max = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM items WHERE area_id IS ?').get(area_id).m;
+  // Board-wide maximum, so a new item lands last in every view.
+  const max = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM items').get().m;
   const info = db.prepare(
     `INSERT INTO items (headline, detail, area_id, gtd_list, project_id, date, sort_order)
      VALUES (?, ?, ?, ?, ?, ?, ?)`).run(headline.trim(), detail, area_id, gtd_list, project_id, date, max + 1);
@@ -149,6 +185,7 @@ function createItem({ headline, detail = '', area_id = null, gtd_list = 'inbox',
 function updateItem(id, patch) {
   const item = db.prepare('SELECT * FROM items WHERE id = ?').get(id);
   if (!item) throw new Error('item not found');
+  if (patch.headline !== undefined && !String(patch.headline ?? '').trim()) throw new Error('headline is required');
   const note = patch.note || '';
   const sets = [], vals = [];
   const set = (col, v) => { sets.push(`${col} = ?`); vals.push(v); };
@@ -208,9 +245,15 @@ function updateItem(id, patch) {
 // (done/archive) items are permanent: refresh leaves them untouched
 // and never resurrects them. Manual edits go through updateItem,
 // which still logs every exact change.
+// Two guards keep a refresh from losing an item: `status` accepts only
+// 'done' (a moot item is archived with gtd_list: 'archive'), and a refresh
+// may not leave an item in Delayed without the date that brings it back.
 function refreshItem(id, patch) {
   const item = db.prepare('SELECT * FROM items WHERE id = ?').get(id);
   if (!item) throw new Error('item not found');
+  if (patch.status != null && patch.status !== 'done') {
+    throw new Error(`invalid status: ${patch.status} (only 'done'; to archive, send gtd_list: 'archive')`);
+  }
   if (CLOSED.has(item.gtd_list)) return itemWithTags(item);
   if (patch.status === 'done' || patch.closed === true) {
     const now = new Date().toISOString();
@@ -249,6 +292,11 @@ function refreshItem(id, patch) {
     if (CLOSED.has(patch.gtd_list)) set('closed_at', new Date().toISOString());
     diffs.push(`moved to ${patch.gtd_list}`);
   }
+  const nextList = patch.gtd_list ?? item.gtd_list;
+  const nextDate = patch.date !== undefined ? checkDate(patch.date) : item.date;
+  if (nextList === 'delayed' && !nextDate && (item.gtd_list !== 'delayed' || item.date)) {
+    throw new Error('a refresh cannot leave a Delayed item without a wake date');
+  }
   if (!sets.length) return itemWithTags(item); // no change: no entry, no write
   set('updated_at', new Date().toISOString());
   db.prepare(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
@@ -259,15 +307,18 @@ function refreshItem(id, patch) {
   return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(id));
 }
 
-// Bulk auto-close by headline (a refresh snapshot's closedHeadlines):
-// each matched OPEN item moves to Done with one 'done' entry; already
-// closed or unknown headlines are skipped, nothing is deleted.
+// Bulk auto-close by exact headline: the one OPEN item with that headline
+// moves to Done with one 'done' entry. Closed items sharing the headline
+// (last month's bill) are ignored. Unknown headlines are skipped, and so
+// are headlines matching several open items, since guessing could close the
+// wrong commitment. Returns the items closed; callers compare to spot skips.
 function closeItemsByHeadline(headlines, note = '') {
   const closed = [];
   for (const headline of headlines || []) {
-    const item = db.prepare('SELECT * FROM items WHERE headline = ?').get(headline);
-    if (!item || CLOSED.has(item.gtd_list)) continue;
-    closed.push(refreshItem(item.id, { status: 'done', note }));
+    const open = db.prepare('SELECT * FROM items WHERE headline = ?').all(headline)
+      .filter(i => !CLOSED.has(i.gtd_list));
+    if (open.length !== 1) continue;
+    closed.push(refreshItem(open[0].id, { status: 'done', note }));
   }
   return closed;
 }
@@ -286,19 +337,63 @@ function setDate(itemId, date, note = '') {
   return updateItem(itemId, { date, note });
 }
 
-// Swap sort_order with the neighbor above/below within the same area (scope=area)
-// or the same GTD list (scope=gtd).
+// Renumber every item 1..N in its current order. Every view sorts by
+// (sort_order, id), so nothing visibly moves; values just become distinct.
+function breakOrderTies() {
+  const upd = db.prepare('UPDATE items SET sort_order = ? WHERE id = ?');
+  db.prepare('SELECT id FROM items ORDER BY sort_order, id').all()
+    .forEach((row, i) => upd.run(i + 1, row.id));
+}
+
+// Bulk "set order" for the agent: put these items, all from one GTD list,
+// in the given order. They trade the positions they already hold, so items
+// left out stay where they are. Ordering is not a change to the commitment,
+// so unlike the one-step moveItem it writes no timeline entries.
+function setOrder(ids) {
+  if (!Array.isArray(ids) || !ids.length) throw new Error('ids are required');
+  if (new Set(ids).size !== ids.length) throw new Error('ids must be unique');
+  const get = db.prepare('SELECT * FROM items WHERE id = ?');
+  const rows = () => ids.map(id => get.get(id));
+  const items = rows();
+  if (items.some(i => !i)) throw new Error('item not found');
+  if (items.some(i => i.gtd_list !== items[0].gtd_list)) throw new Error('items must share one GTD list');
+  breakOrderTies();
+  const slots = rows().map(i => i.sort_order).sort((a, b) => a - b);
+  const upd = db.prepare('UPDATE items SET sort_order = ? WHERE id = ?');
+  ids.forEach((id, i) => upd.run(slots[i], id));
+  return rows().map(itemWithTags);
+}
+
+// Swap sort_order with the neighbor above/below in the same column: the same
+// area (scope=area), GTD list (scope=gtd), or project (scope=project). Area
+// and "No project" columns don't mix open and closed items, so a move there
+// skips the ones not shown beside it. Older databases can hold equal
+// sort_order values; swapping those would change nothing, so ties are
+// broken first.
 function moveItem(id, direction, scope = 'area', note = '') {
-  const item = db.prepare('SELECT * FROM items WHERE id = ?').get(id);
+  if (direction !== 'up' && direction !== 'down') throw new Error(`invalid direction: ${direction}`);
+  if (!Object.hasOwn(MOVE_COLUMNS, scope)) throw new Error(`invalid scope: ${scope}`);
+  let item = db.prepare('SELECT * FROM items WHERE id = ?').get(id);
   if (!item) throw new Error('item not found');
-  const col = scope === 'gtd' ? 'gtd_list' : 'area_id';
-  const key = scope === 'gtd' ? item.gtd_list : item.area_id;
+  const col = MOVE_COLUMNS[scope];
+  const key = item[col];
+  const sameState = scope === 'area' || (scope === 'project' && key == null)
+    ? `AND gtd_list ${CLOSED.has(item.gtd_list) ? 'IN' : 'NOT IN'} ('done', 'archive')` : '';
   const cmp = direction === 'up' ? '<' : '>';
   const ord = direction === 'up' ? 'DESC' : 'ASC';
-  const neighbor = db.prepare(
-    `SELECT * FROM items WHERE ${col} IS ? AND (sort_order ${cmp} ? OR (sort_order = ? AND id ${cmp} ?))
+  let neighbor = db.prepare(
+    `SELECT * FROM items WHERE ${col} IS ? ${sameState} AND (sort_order ${cmp} ? OR (sort_order = ? AND id ${cmp} ?))
      ORDER BY sort_order ${ord}, id ${ord} LIMIT 1`).get(key, item.sort_order, item.sort_order, item.id);
-  if (!neighbor) return itemWithTags(item); // already at the edge
+  if (!neighbor) { // already at the edge: nothing moves, but keep the note
+    if (note) logEntry(id, 'note', '', note);
+    return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(id));
+  }
+  if (neighbor.sort_order === item.sort_order) {
+    breakOrderTies();
+    const get = db.prepare('SELECT * FROM items WHERE id = ?');
+    item = get.get(item.id);
+    neighbor = get.get(neighbor.id);
+  }
   db.prepare('UPDATE items SET sort_order = ? WHERE id = ?').run(neighbor.sort_order, item.id);
   db.prepare('UPDATE items SET sort_order = ? WHERE id = ?').run(item.sort_order, neighbor.id);
   logEntry(id, 'moved', `Moved ${direction} (${scope})`, note);
@@ -312,6 +407,7 @@ function addTag(itemId, name, note = '') {
   const tag = db.prepare('SELECT * FROM tags WHERE name = ?').get(name);
   const info = db.prepare('INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES (?, ?)').run(itemId, tag.id);
   if (info.changes) logEntry(itemId, 'tag_added', `Tag added: ${name}`, note);
+  else if (note) logEntry(itemId, 'note', '', note); // already tagged: keep the note
   return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(itemId));
 }
 
@@ -319,6 +415,7 @@ function removeTag(itemId, tagId, note = '') {
   const tag = db.prepare('SELECT * FROM tags WHERE id = ?').get(tagId);
   const info = db.prepare('DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?').run(itemId, tagId);
   if (info.changes && tag) logEntry(itemId, 'tag_removed', `Tag removed: ${tag.name}`, note);
+  else if (note) logEntry(itemId, 'note', '', note); // wasn't tagged: keep the note
   return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(itemId));
 }
 
@@ -337,6 +434,8 @@ function createProject({ name, note = '' }) {
 function updateProject(id, { name, status, note }) {
   const p = db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
   if (!p) throw new Error('project not found');
+  if (name != null && !name.trim()) throw new Error('project name is required');
+  if (status != null && !PROJECT_STATUSES.includes(status)) throw new Error(`invalid project status: ${status}`);
   const newStatus = status ?? p.status;
   db.prepare('UPDATE projects SET name = ?, status = ?, note = ? WHERE id = ?')
     .run(name ?? p.name, newStatus, note ?? p.note, id);
@@ -381,9 +480,11 @@ function setLabel(list, label) {
 }
 
 module.exports = {
-  db, GTD_LISTS, DEFAULT_LABELS, normalizeText, getState, createItem, updateItem, refreshItem, closeItemsByHeadline, moveItem,
+  db, GTD_LISTS, DEFAULT_LABELS, normalizeText, getState,
+  createItem: atomic(createItem), updateItem: atomic(updateItem), refreshItem: atomic(refreshItem),
+  closeItemsByHeadline: atomic(closeItemsByHeadline), moveItem: atomic(moveItem), setOrder: atomic(setOrder),
   getLabels, setLabel,
-  addTag, removeTag, addNote, setDate, getTimeline,
+  addTag: atomic(addTag), removeTag: atomic(removeTag), addNote, setDate: atomic(setDate), getTimeline,
   getHistory: getTimeline, // back-compat alias
-  createProject, updateProject, createArea,
+  createProject, updateProject: atomic(updateProject), createArea,
 };

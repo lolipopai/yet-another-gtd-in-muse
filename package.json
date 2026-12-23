@@ -9,7 +9,13 @@
     "test": "node --test test/*.test.js"
   },
   "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "dependencies": {
     "express": "^4.19.2"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0"
   }
 }
