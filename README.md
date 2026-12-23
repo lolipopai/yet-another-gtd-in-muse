@@ -63,6 +63,14 @@ is a static build of the same UI with generic demo data, stored only in
 your browser — the board without the agent loop, which is the part you
 get when you build it with Muse.
 
+## How it works
+
+![The daily refresh: sources, agent re-reads, reconcile, board](docs/readme-refresh.png)
+
+That is the whole method in two pictures — who does what (top), and how
+the board stays current by itself (above). The rules behind them, the
+actions API, and the data model live in **[METHOD.md](METHOD.md)**.
+
 ## Go deeper
 
 - **[METHOD.md](METHOD.md)** — how the collaboration flows, the
