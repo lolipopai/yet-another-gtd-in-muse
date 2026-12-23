@@ -56,6 +56,7 @@ conventions, semantics must match):
 | get state | Full board: areas, GTD lists, projects, tags, counts, per-item `has_notes` |
 | create item | File a new commitment (headline, detail, area, GTD list, optional date/project/tags) |
 | move item | Change area / GTD list / order; optional `note` |
+| set order | Put items of one GTD list in a given order in a single call; writes no timeline entries |
 | set item date | Set or clear the date (`YYYY-MM-DD` or null); optional `note` |
 | add note entry | Append a timestamped `note` entry to the timeline |
 | tag / untag | Add or remove free-form tags; optional `note` |
@@ -79,8 +80,11 @@ Reproduce `public/` behavior:
 - **Every group folds**: GTD-list, area, and project headers are
   collapse/expand toggles (chevron, name, count); state is client-side
   only. The ✎ rename button appears on GTD list headers only.
-- **Projects split Ongoing vs Done**: two sections; Done starts folded
-  away (expandable), so finished projects don't compete for attention.
+- **Projects split Ongoing vs Done & archived**: two sections; Done &
+  archived starts folded away (expandable), so finished projects don't
+  compete for attention. Closing a project does not close its items, so
+  that section's header also counts any still open ("Done & archived (1)
+  · 2 open items").
 - **Item detail sheet**: headline, detail, date (editable), area/GTD list,
   project, tags, move controls (↑/↓, Mark done / Archive / Reopen), and
   the **timeline** — newest first, each entry showing what changed and its
@@ -115,10 +119,21 @@ Instead:
 4. Seed to the usability bar (README, "The usability bar"): Doing holds
    only what is actually in motion — the rest goes to Delayed with a
    wake date. Date-only items (a future check, a cancellation deadline)
-   go on the calendar and into Sent, not Doing. Don't seed expired or
-   already-finished commitments as open items, and don't seed a
-   "needs review" pile: triage as you seed, so needs-you starts
-   single-digit.
+   go on the calendar and into Sent, not Doing. Don't seed finished or
+   moot commitments as open items, but do seed overdue ones that can
+   still be acted on. Don't seed a "needs review" pile: triage as you
+   seed.
+
+Conventions the board's data relies on:
+
+- **Wake date**: on a Delayed item, `date` is the day it comes back (§6
+  rule 7). An item has only one date, so never replace a real due date
+  with a wake date.
+- **`needs-you` tag**: the item is waiting on the user's decision. Add it
+  when that becomes true, remove it once they decide; the tag filter is
+  the "needs you" view.
+- **`deprioritized` tag**: the user said this matters less. Only the user
+  decides that; keep these items out of top actions.
 
 ## 6. Set up the daily refresh
 
@@ -128,19 +143,37 @@ Schedule a daily job (early morning, user's timezone) that:
 2. **Upserts by headline** — the same commitment never duplicates.
 3. **Preserves user placements**: GTD list, ordering, tags, projects,
    notes, and timelines the user set are never overwritten by a refresh.
+   **This rule wins over rules 7 and 8.** The data does not record who
+   placed an item, so treat every item already on the board outside
+   Inbox as placed by the user: leave its list and order alone, and
+   suggest the change in chat instead.
 4. Removes open items that vanished upstream; **never deletes or
-   resurrects Done/Archive items**.
+   resurrects Done/Archive items**. A date that has passed is not
+   "vanished": those items follow rule 6.
 5. Writes a timeline entry **only when an item actually changed** — at
    most one "refreshed" entry per changed item per run. Silence means
    nothing changed; keep the audit trail meaningful.
-6. **Auto-closes expired/finished items** (reason on the timeline)
-   instead of carrying them forward or queueing them for user review.
-7. **Triages Inbox the same day** and keeps Doing capped to what's in
-   motion — overflow moves to Delayed with a wake date; date-only items
-   move to calendar + Sent.
-8. **Orders by importance** — due proximity, waiting-on-decision, and
-   the user's configured value weights — and keeps user-deprioritized
-   items out of top actions. The user never hand-sorts.
+6. **Closes what is over, and only that.** Closing is permanent, so a
+   passed date alone is never a reason to close:
+   - **Verified finished** (the source shows it was done) → Done
+     (`status: "done"`), with the evidence in the note.
+   - **Moot** (the event passed and no action is possible any more) →
+     Archive (`gtd_list: "archive"`), with the reason in the note.
+   - **Overdue but still actionable** (an unpaid bill, an unbooked
+     appointment), or you can't tell → keep it open and raise it with
+     the user in chat. Never auto-close it.
+7. **Triages Inbox the same day, and wakes Delayed items.** Triage covers
+   only items in Inbox and items this run creates: what is in motion goes
+   to Doing, what is not goes to Delayed with a wake date, and date-only
+   items go to calendar + Sent. If Doing looks overfull, suggest what to
+   defer; don't move it. A Delayed item whose wake date has arrived goes
+   back to Doing in one update — that carries out the placement rather
+   than overriding it.
+8. **Slots new items in by importance**: overdue and nearest due date
+   first, then `needs-you`, with `deprioritized` last. Reposition only
+   the items this run triaged, created, or woke: call **set order** with
+   the whole list, existing items in their current relative order and
+   the new ones slotted in.
 9. Is the backstop, not the only update: when state changes during the
    day (something got done, a decision landed), update the board then,
    not at tomorrow's refresh.
@@ -156,14 +189,21 @@ Schedule a daily job (early morning, user's timezone) that:
   refresh does not bring it back.
 - Tap **Ask Muse** on an item → the clipboard holds the prompt naming
   that item.
-- Run the refresh once manually → no duplicates, no placement loss, no
-  timeline entries for unchanged items.
+- Run the refresh once manually → no duplicates, no placement loss (items
+  already outside Inbox keep their list and relative order, except
+  Delayed items whose wake date arrived), no timeline entries for
+  unchanged items.
+- Refresh an open item that is overdue but not verified done → it stays
+  open.
+- Press ↓ on the first item of a GTD list holding items from several
+  areas → it moves down one place, with one timeline entry.
 - Open the board fresh → GTD lists lead (tab order GTD, Areas,
   Projects); area and project headers fold/unfold; Projects shows
-  Ongoing vs Done with Done folded; ✎ appears on GTD headers only.
+  Ongoing vs Done & archived with the latter folded; ✎ appears on GTD
+  headers only.
 - Read the board cold → within ~10 seconds you can say what today
-  needs; needs-you is single-digit; no finished/expired items are
-  mixed into open views; nothing waits on manual sorting or cleanup.
+  needs; no finished or moot items are mixed into open views; Inbox
+  holds nothing from before today.
 
 Then tell your user, in one short message: the board is live, how to steer
 it ("just tell me what changed"), and that the daily refresh is on.

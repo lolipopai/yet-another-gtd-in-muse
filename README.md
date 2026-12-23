@@ -108,12 +108,14 @@ The rule that keeps the audit trail meaningful: **silence means nothing
 changed.** If a refresh finds everything as it was, it writes nothing — so
 every entry on a timeline marks a real change, never routine bookkeeping.
 
-The refresh follows four rules:
+The refresh follows these rules:
 
 - Items are **upserted by headline**, so the same commitment never
   duplicates.
 - **Your placements win** — GTD list, ordering, tags, projects, notes, and
-  timelines you set are preserved.
+  timelines you set are preserved. The board doesn't record who placed
+  an item, so everything already outside Inbox counts as yours: the
+  refresh suggests moving or reordering it in chat rather than doing it.
 - Open items that vanish upstream are cleaned up; **Done and Archive items
   are permanent** and are never deleted or resurrected.
 - **Finished items auto-close.** When the refresh verifies an item's
@@ -124,6 +126,10 @@ The refresh follows four rules:
   never silently deleted, never carried forward in Sent. The
   refresh checks recently completed items explicitly rather than
   re-listing them as waiting.
+- **A passed date never closes an item by itself.** If the event is over
+  and nothing can be done any more, the item moves to Archive with the
+  reason. If it is overdue but still actionable — an unpaid bill, an
+  unbooked appointment — it stays open and Muse raises it with you.
 - A timeline entry is written **only when an item actually changed** —
   meaningfully: its date, area, GTD list, or project. A refresh that
   merely rewords an item's detail writes no entry, and wording that is
@@ -170,7 +176,7 @@ like conversation:
 
 ![Muse-Boosted GTD board with an item timeline open](docs/screenshot.png)
 
-*The board preview: items grouped by area, with one item's
+*The board preview: items grouped by GTD list, with one item's
 timeline open — every change and its reason in a single list.*
 
 ### Ask Muse buttons
@@ -202,30 +208,35 @@ A board that opens as a wall — dozens of items "needing you", a review
 queue demanding attention — creates pressure instead of removing it.
 The agent manages the board so the user doesn't have to:
 
-- **Needs-you stays single-digit.** Only items genuinely waiting on the
-  user's decision surface as needing them; everything else is handled,
-  deferred, or closed by the agent first.
-- **Doing is capped** to what is actually in motion. The rest moves to
-  Delayed with a wake date, instead of piling up as pretend progress.
 - **Inbox is triaged the same day** it lands; nothing sits untriaged
-  overnight.
-- **Expired and finished items are auto-closed**, with the reason on
-  their timeline — never pushed back to the user as a review queue.
+  overnight. What is in motion goes to Doing; the rest goes to Delayed
+  with a wake date (the item's `date`), and comes back to Doing that day.
+- **Needs-you is explicit.** Only items genuinely waiting on the user's
+  decision carry the `needs-you` tag; filter by it to see them.
+- **Finished and moot items are auto-closed**, with the reason on their
+  timeline — never pushed back to the user as a review queue. Overdue
+  items that still need action stay open.
 - **Date-only items live on the calendar + Sent** (handed off, remind
   when due), not in Doing. A future check is a reminder, not work in
   progress.
-- **Importance is auto-ordered** — due proximity, waiting-on-decision,
-  and value weights the user configures — so nobody hand-sorts the
-  board. Items the user deprioritized stay deprioritized; they don't
-  resurface in top actions.
+- **New items land in order of importance** — overdue and nearest due
+  date first, then `needs-you` — without disturbing the order of what
+  is already there. Items the user tagged `deprioritized` stay out of
+  top actions.
 - **State changes land the same day**, not only at the daily refresh:
   what got done today leaves today's view today.
 
+These rules never override your own placements (see the refresh rules
+above). Two further goals are guidance for the agent, not rules it
+enforces: keep needs-you in single digits, and keep Doing down to what is
+actually in motion by suggesting what to defer. There is no numeric Doing
+cap and no configurable value weighting yet.
+
 The acceptance test: open the board and within about ten seconds you
-can say what today needs. No finished or expired items mixed in, no
-manual sorting or cleanup owed. The UI backs this up — GTD lists lead
+can say what today needs. No finished or moot items mixed in, no
+cleanup owed. The UI backs this up — GTD lists lead
 (Areas second, Projects third), every group folds from its header, and
-done projects start folded away.
+done and archived projects start folded away.
 
 ## Use it with Muse
 
@@ -252,6 +263,7 @@ Everything the UI can do, the agent can do through the same operations:
 | Get state        | Full board: areas, GTD lists, projects, tags, counts      |
 | Create item      | File a new commitment from conversation                   |
 | Move item        | Change area, GTD list, or order — with an optional note   |
+| Set order        | Arrange items within a GTD list in one call; not logged   |
 | Set date         | Change an item's date, logged with from/to and its reason |
 | Add note entry   | Append a timestamped note to the item's timeline          |
 | Tag / untag      | Add or remove free-form tags                              |
@@ -276,11 +288,12 @@ as a Muse Space they are exposed as named actions Muse calls directly.
 - **Collapsible groups everywhere**: tapping any group's header (chevron,
   name, item count) — GTD list, area, or project — hides or shows its
   items, so a long board folds down to what matters. Groups start
-  expanded, each toggles on its own, and the state is client-side only —
-  nothing is saved.
+  expanded, except the Done & archived projects section; each toggles on
+  its own, and the state is client-side only — nothing is saved.
 - **Projects**: outcomes that need multiple actions. Items link to a
-  project; the Projects view splits **Ongoing** from **Done**, and Done
-  starts folded away so finished work doesn't compete for attention.
+  project; the Projects view splits **Ongoing** from **Done & archived**,
+  which starts folded away so finished work doesn't compete for
+  attention. Its header counts any items still open inside.
 - **Tags**: multiple free-form tags per item, with one-click tag filtering.
 - **One timeline per item**: every change — created, moved, date changed,
   tags changed, project assigned, done / archived / reopened — is a
@@ -337,6 +350,8 @@ timeline entry the change produces:
   list, project, date — every change logs a timeline entry; a `note` with
   no other change appends a note entry)
 - `POST /api/items/:id/move` — reorder up/down
+- `POST /api/items/order` — put items of one GTD list in the given order
+  (`{ "ids": [3, 1, 2] }`); writes no timeline entries
 - `POST /api/items/:id/notes` — append a note entry
 - `PATCH /api/items/:id/date` — set/clear the date (`YYYY-MM-DD` or null)
 - `POST /api/items/:id/tags`, `DELETE /api/items/:id/tags/:tagId`
