@@ -22,6 +22,29 @@ judgment: what matters, what to drop, what "done" means.
 the change lands on the item timeline with its reason attached. That
 loop is the product; the board is where you watch it happen.*
 
+## Why it works
+
+1. **The agent maintains it, not you.** Capturing, filing, reviewing,
+   closing — the upkeep that kills every GTD system — is the agent's job.
+   It re-reads your calendar, email, and goals daily and keeps the board
+   true, so the list never goes stale and you never do a weekly review
+   just to trust it again.
+2. **Worry-free by design.** Finished and expired items are closed for
+   you, with the reason logged. What waits for you is a handful of real
+   decisions, not a wall of 31 "needs you". Open the board and in about
+   ten seconds you know what today needs.
+3. **You steer in plain language.** "Move that to Sent", "close the trip
+   item — booked". No forms, no manual sorting, no dragging cards. The
+   agent orders by due date and importance; you only judge.
+4. **Nothing is lost, everything is auditable.** No deletions, no
+   resurrections, your placements always win over the refresh. Every
+   change lands on the item's timeline with its reason — you can always
+   ask "why is this here?" and get an answer.
+5. **Your book, above any agent.** The task layer is explicit and
+   vendor-neutral by design: six lists you can read and edit, not a
+   hidden memory inside one vendor's agent. Switch agents, keep the
+   book.
+
 ## The board
 
 Six lists, nothing more:
