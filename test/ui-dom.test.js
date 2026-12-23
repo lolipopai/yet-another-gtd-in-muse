@@ -42,6 +42,14 @@ async function bootBoth() {
   return { uis: [demo, server], done };
 }
 
+test('open items without an area still show in the Areas view', async () => {
+  const { uis } = await bootBoth();
+  for (const ui of uis) {
+    ui.view('areas');
+    assert.deepStrictEqual(ui.cards('area:none'), ['Left open']);
+  }
+});
+
 test('groups fold and unfold, keep state across views, and keep focus', async () => {
   const { uis } = await bootBoth();
   for (const ui of uis) {

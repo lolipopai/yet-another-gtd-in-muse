@@ -28,7 +28,7 @@ const dentist = add('Book dentist appointment', { area_id: personal.id, gtd_list
 store.setDate(dentist.id, '2026-12-21', 'Clinic only had morning slots that week; moved to the following Monday.');
 store.addNote(dentist.id, 'Ask about the chipped molar while booking.');
 
-add('Renew library card', { area_id: personal.id, gtd_list: 'delayed', tags: ['errands'] });
+add('Renew library card', { area_id: personal.id, gtd_list: 'delayed', date: '2027-01-11', tags: ['errands'] });
 add('Prepare quarterly report draft', { area_id: work.id, gtd_list: 'doing', tags: ['writing'] });
 add('Waiting on vendor quote for laptops', { area_id: work.id, gtd_list: 'sent', tags: ['waiting-on'] });
 add('Measure kitchen cabinets', { area_id: home.id, gtd_list: 'doing', project_id: kitchen.id, tags: ['errands'] });

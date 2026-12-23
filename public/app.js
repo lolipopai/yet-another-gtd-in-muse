@@ -9,7 +9,7 @@ const ENTRY_LABELS = {
   tag_added: 'Tag added', tag_removed: 'Tag removed',
   project_assigned: 'Project', project_status: 'Project status',
   done: 'Done', archived: 'Archived', reopened: 'Reopened',
-  edited: 'Edited', note: 'Note',
+  edited: 'Edited', refreshed: 'Refreshed', note: 'Note',
 };
 let state = null;
 let view = 'gtd';
@@ -237,6 +237,9 @@ function render() {
   board.className = view === 'projects' ? 'projects-view' : '';
   if (view === 'areas') {
     state.areas.forEach(a => board.appendChild(column(a.name, state.items.filter(i => i.area_id === a.id && !closed(i)), `area:${a.id}`)));
+    // Items with no area would otherwise be missing from this view entirely.
+    const noArea = state.items.filter(i => i.area_id == null && !closed(i));
+    if (noArea.length) board.appendChild(column('No area', noArea, 'area:none'));
     board.appendChild(column(labels().done, state.items.filter(i => i.gtd_list === 'done'), 'area:done'));
     board.appendChild(column(labels().archive, state.items.filter(i => i.gtd_list === 'archive'), 'area:archive'));
   } else if (view === 'gtd') {
@@ -290,7 +293,7 @@ function fillDrawer(item) {
   gtd.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: gtd.value, note: takeChangeNote() }); refresh(); };
 
   const area = document.getElementById('d-area');
-  area.innerHTML = state.areas.map(a => `<option value="${a.id}" ${a.id === item.area_id ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+  area.innerHTML = (item.area_id == null ? '<option value="" selected disabled>— none —</option>' : '') + state.areas.map(a => `<option value="${a.id}" ${a.id === item.area_id ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
   area.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { area_id: +area.value, note: takeChangeNote() }); refresh(); };
 
   const proj = document.getElementById('d-project');

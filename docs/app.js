@@ -11,7 +11,7 @@ const ENTRY_LABELS = {
   tag_added: 'Tag added', tag_removed: 'Tag removed',
   project_assigned: 'Project', project_status: 'Project status',
   done: 'Done', archived: 'Archived', reopened: 'Reopened',
-  edited: 'Edited', note: 'Note',
+  edited: 'Edited', refreshed: 'Refreshed', note: 'Note',
 };
 let state = null;
 let view = 'gtd';
@@ -112,7 +112,12 @@ function getState() {
 
 function checkDate(date) {
   if (date == null || date === '') return null;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`invalid date: ${date} (want YYYY-MM-DD)`);
+  // Must be a real calendar day: an impossible date (2026-02-31) would never
+  // compare as arrived, so a Delayed item carrying one would never wake.
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : null;
+  if (!day || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== date) {
+    throw new Error(`invalid date: ${date} (want a real YYYY-MM-DD day)`);
+  }
   return date;
 }
 
@@ -137,6 +142,11 @@ function createItem({ headline, detail = '', area_id = null, gtd_list = 'inbox',
 function updateItem(id, patch) {
   const item = db.items.find(i => i.id === id);
   if (!item) throw new Error('item not found');
+  // Validate before touching anything: a rejected patch must leave no trace.
+  if (patch.date !== undefined) checkDate(patch.date);
+  if (patch.gtd_list !== undefined && !GTD_LISTS.includes(patch.gtd_list)) {
+    throw new Error(`invalid gtd_list: ${patch.gtd_list}`);
+  }
   const note = patch.note || '';
   let changed = false, entries = 0;
   const set = (col, v) => { item[col] = v; changed = true; };
@@ -166,7 +176,6 @@ function updateItem(id, patch) {
     set('project_id', patch.project_id);
   }
   if (patch.gtd_list !== undefined && patch.gtd_list !== item.gtd_list) {
-    if (!GTD_LISTS.includes(patch.gtd_list)) throw new Error(`invalid gtd_list: ${patch.gtd_list}`);
     if (CLOSED.has(patch.gtd_list)) {
       set('closed_at', new Date().toISOString());
       log(patch.gtd_list === 'done' ? 'done' : 'archived', `Moved to ${patch.gtd_list}`);
@@ -215,7 +224,10 @@ function moveItem(id, direction, scope = 'area', note = '') {
     .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
   const idx = siblings.findIndex(i => i.id === id);
   const neighbor = direction === 'up' ? siblings[idx - 1] : siblings[idx + 1];
-  if (!neighbor) return itemWithTags(item); // already at the edge
+  if (!neighbor) { // already at the edge: nothing moves, but keep the note
+    if (note) logEntry(id, 'note', '', note);
+    return itemWithTags(item);
+  }
   if (item.sort_order === neighbor.sort_order) breakOrderTies();
   [item.sort_order, neighbor.sort_order] = [neighbor.sort_order, item.sort_order];
   logEntry(id, 'moved', `Moved ${direction} (${scope})`, note);
@@ -230,6 +242,8 @@ function addTag(itemId, name, note = '') {
   if (!db.item_tags.some(it => it.item_id === itemId && it.tag_id === tag.id)) {
     db.item_tags.push({ item_id: itemId, tag_id: tag.id });
     logEntry(itemId, 'tag_added', `Tag added: ${name}`, note);
+  } else if (note) {
+    logEntry(itemId, 'note', '', note); // already tagged: keep the note
   }
   return itemWithTags(db.items.find(i => i.id === itemId));
 }
@@ -311,7 +325,7 @@ function seedDb(fresh) {
   const dentist = add('Book dentist appointment', { area_id: personal.id, gtd_list: 'doing', date: '2026-12-18', tags: ['calls', 'health'] });
   setDate(dentist.id, '2026-12-21', 'Clinic only had morning slots that week; moved to the following Monday.');
   addNote(dentist.id, 'Ask about the chipped molar while booking.');
-  add('Renew library card', { area_id: personal.id, gtd_list: 'delayed', tags: ['errands'] });
+  add('Renew library card', { area_id: personal.id, gtd_list: 'delayed', date: '2027-01-11', tags: ['errands'] });
   add('Prepare quarterly report draft', { area_id: work.id, gtd_list: 'doing', tags: ['writing'] });
   add('Waiting on vendor quote for laptops', { area_id: work.id, gtd_list: 'sent', tags: ['waiting-on'] });
   add('Measure kitchen cabinets', { area_id: home.id, gtd_list: 'doing', project_id: kitchen.id, tags: ['errands'] });
@@ -500,6 +514,9 @@ function render() {
   board.className = view === 'projects' ? 'projects-view' : '';
   if (view === 'areas') {
     state.areas.forEach(a => board.appendChild(column(a.name, state.items.filter(i => i.area_id === a.id && !closed(i)), `area:${a.id}`)));
+    // Items with no area would otherwise be missing from this view entirely.
+    const noArea = state.items.filter(i => i.area_id == null && !closed(i));
+    if (noArea.length) board.appendChild(column('No area', noArea, 'area:none'));
     board.appendChild(column(labels().done, state.items.filter(i => i.gtd_list === 'done'), 'area:done'));
     board.appendChild(column(labels().archive, state.items.filter(i => i.gtd_list === 'archive'), 'area:archive'));
   } else if (view === 'gtd') {
@@ -553,7 +570,7 @@ function fillDrawer(item) {
   gtd.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { gtd_list: gtd.value, note: takeChangeNote() }); refresh(); };
 
   const area = document.getElementById('d-area');
-  area.innerHTML = state.areas.map(a => `<option value="${a.id}" ${a.id === item.area_id ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+  area.innerHTML = (item.area_id == null ? '<option value="" selected disabled>— none —</option>' : '') + state.areas.map(a => `<option value="${a.id}" ${a.id === item.area_id ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
   area.onchange = async () => { await api('PATCH', `/api/items/${item.id}`, { area_id: +area.value, note: takeChangeNote() }); refresh(); };
 
   const proj = document.getElementById('d-project');

@@ -29,16 +29,20 @@ Create a **fullstack** Space with the tables from `schema.sql`:
 
 Non-negotiable data rules (from `db.js`):
 
-- One timeline per item. Every mutation appends exactly one entry:
-  `entry_type`, `detail` (what changed), optional `note` (why). A pure note
-  is a `note` entry. Notes are append-only — never overwrite, never store a
+- One timeline per item. Every logged change is one entry: `entry_type`,
+  `detail` (what changed), optional `note` (why). A manual edit of several
+  fields logs one entry per field, each with the note; a refresh logs one
+  entry for them all. A pure note is a `note` entry. Notes are append-only — never overwrite, never store a
   note column on the item.
 - Every mutating action accepts an optional `note` that rides on the entry
   the change produces. This is the core design: *change + reason = one
   entry*, never two logs for one update.
+- A change and its entry are saved together or not at all: a rejected call
+  must leave no trace on the timeline.
 - Date changes log `date_changed` with old → new in `detail`.
 - Done/Archive items are permanent: they leave open counts and are never
-  deleted or resurrected by refresh.
+  deleted or resurrected by refresh. The user can reopen them. Nothing
+  else is deleted either: there is no delete action.
 - GTD list keys are stable (`inbox`/`doing`/`sent`/`delayed`/`done`/
   `archive`); display labels are user-configurable via the `config` table
   (`label:<key>` rows, defaults Inbox/Doing/Sent/Delayed/Done/Archive).
@@ -54,14 +58,19 @@ conventions, semantics must match):
 | Action | Semantics |
 | --- | --- |
 | get state | Full board: areas, GTD lists, projects, tags, counts, per-item `has_notes` |
-| create item | File a new commitment (headline, detail, area, GTD list, optional date/project/tags) |
-| move item | Change area / GTD list / order; optional `note` |
+| create item | File a new commitment (headline, detail, area, GTD list, optional date/project/`note`). Tags are separate calls |
+| edit item | Change headline or detail; optional `note` |
+| move item | Change area / GTD list, or step up/down one place; optional `note` |
 | set order | Put items of one GTD list in a given order in a single call; writes no timeline entries |
-| set item date | Set or clear the date (`YYYY-MM-DD` or null); optional `note` |
+| set item date | Set or clear the date (a real `YYYY-MM-DD` day, or null); optional `note` |
 | add note entry | Append a timestamped `note` entry to the timeline |
 | tag / untag | Add or remove free-form tags; optional `note` |
 | assign project | Link an item to a project, or create the project |
+| update project | Change name, status, or note. A status change is logged on every item in it. `note` also replaces the project's own note, so include any old text worth keeping |
+| create area | Add a life area |
 | mark done / archive / reopen | Close or revive an item; optional `note` |
+| refresh item | How the daily refresh changes an item's fields (`POST /api/items/:id/refresh`): detail, date, area, GTD list, project, or `status: "done"`, plus `note`. Logs one entry, or none if nothing meaningful changed. Leaves closed items alone, can't change the headline, and refuses any other `status` or a Delayed item without a date |
+| close by headline | Move finished items to Done in bulk (`POST /api/refresh/close` with `headlines` and `note`). Exact headline, one open match only; returns the items it closed |
 | get timeline | One item's entries, newest first |
 | rename list label | Change a list's display name; the key never changes |
 
@@ -76,7 +85,8 @@ Reproduce `public/` behavior:
 - **Three views, GTD first**: the board opens on GTD (Inbox, Doing, Sent,
   Delayed, Done, Archive — labels renameable via the ✎ on each group
   header), then Areas (grouped by life area), then Projects. What needs
-  doing leads; areas second. Plus a tag filter.
+  doing leads; areas second. Plus a tag filter. Open items with no area
+  appear under "No area" in the Areas view, so none is hidden.
 - **Every group folds**: GTD-list, area, and project headers are
   collapse/expand toggles (chevron, name, count); state is client-side
   only. The ✎ rename button appears on GTD list headers only.
@@ -119,64 +129,251 @@ Instead:
 4. Seed to the usability bar (README, "The usability bar"): Doing holds
    only what is actually in motion — the rest goes to Delayed with a
    wake date. Date-only items (a future check, a cancellation deadline)
-   go on the calendar and into Sent, not Doing. Don't seed finished or
-   moot commitments as open items, but do seed overdue ones that can
-   still be acted on. Don't seed a "needs review" pile: triage as you
-   seed.
+   go on the calendar and into Sent with that date, not Doing. Don't
+   seed finished or moot commitments as open items, but do seed overdue
+   ones that can still be acted on. Don't seed a "needs review" pile:
+   triage as you seed, using the chart in §6.
+5. Give every item an area, and record where it came from (below).
 
 Conventions the board's data relies on:
 
-- **Wake date**: on a Delayed item, `date` is the day it comes back (§6
-  rule 7). An item has only one date, so never replace a real due date
-  with a wake date.
+- **Source**: start the creation `note` with where the item came from:
+  `Source: calendar`, `Source: email`, or `Source: goal`, plus enough to
+  find it again, or `Source: chat` when the user just told you. The
+  refresh matches on it, and it is how you know an item was never expected
+  upstream.
+- **What `date` means** depends on the list. Doing: the due or event date.
+  Sent: the day to check. Delayed: the **wake date**, when it comes back
+  (§6 rule 7).
+- **`Due` line**: an item has only one date, so a due date must never be
+  lost to another one. When you park or hand off an item that has a due
+  date, write `Due YYYY-MM-DD` in its detail in the same call. Set `date`
+  early enough to still act, never after the due date.
 - **`needs-you` tag**: the item is waiting on the user's decision. Add it
-  when that becomes true, remove it once they decide; the tag filter is
-  the "needs you" view.
+  when that becomes true, remove it once they decide (each logs its own
+  entry); the tag filter is the "needs you" view.
 - **`deprioritized` tag**: the user said this matters less. Only the user
   decides that; keep these items out of top actions.
 
 ## 6. Set up the daily refresh
 
-Schedule a daily job (early morning, user's timezone) that:
+Schedule a daily job (early morning) that runs the rules below. "Today"
+always means today in the user's timezone; stored timestamps are UTC. A
+date has **passed** when it is before today, and has **arrived** when it is
+today or earlier, so a missed run is caught up by the next one.
 
-1. Re-reads the sources from §5.
-2. **Upserts by headline** — the same commitment never duplicates.
-3. **Preserves user placements**: GTD list, ordering, tags, projects,
-   notes, and timelines the user set are never overwritten by a refresh.
-   **This rule wins over rules 7 and 8.** The data does not record who
-   placed an item, so treat every item already on the board outside
-   Inbox as placed by the user: leave its list and order alone, and
-   suggest the change in chat instead.
-4. Removes open items that vanished upstream; **never deletes or
-   resurrects Done/Archive items**. A date that has passed is not
-   "vanished": those items follow rule 6.
-5. Writes a timeline entry **only when an item actually changed** — at
-   most one "refreshed" entry per changed item per run. Silence means
-   nothing changed; keep the audit trail meaningful.
-6. **Closes what is over, and only that.** Closing is permanent, so a
-   passed date alone is never a reason to close:
+One principle settles anything the rules leave open: **when in doubt, keep
+the item open, keep it where the user put it, and say so in chat.** An
+extra question costs a moment; a lost commitment costs trust.
+
+```mermaid
+flowchart TD
+    Start([Daily refresh starts]) --> Read[Get board state<br/>and read every source]
+    Read --> Src{Source read<br/>completely?}
+    Src -->|no| Hold[Take new facts only<br/>Infer nothing from absence<br/>Name the source in the report]
+    Src -->|yes| Match
+    Hold --> Match[Match each commitment<br/>to the board, rule 2]
+    Match --> New[New commitments<br/>and Inbox: triage, rule 7]
+    Match --> Open[Every other open item:<br/>review, rules 4 to 7]
+    New --> Order[Slot in only the items<br/>placed this run, rule 8]
+    Open --> Order
+    Order --> Any{Anything to raise?}
+    Any -->|yes| Report[One chat message, rule 10]
+    Any -->|no| Quiet([Silence: nothing to raise])
+```
+
+### The rules
+
+1. **Re-read the sources from §5**, back to the last *successful* read of
+   each one, not just since yesterday; otherwise a commitment that arrived
+   during an outage is never seen. Keep that time in the job's own state.
+   If you don't have it, go back 30 days; matching makes overlap harmless.
+2. **Match before you create**, so the same commitment never duplicates
+   and a new one is never mistaken for an old one. There is no upsert
+   action: get the state, match, then call **refresh item** or **create
+   item**. Match on the recorded source first (§5), then on the headline
+   ignoring case and punctuation, including earlier headlines recorded in
+   `edited` entries.
+   - **Matches an open item** → update that item. Keep its headline.
+   - **Matches only a closed item, same occurrence** → do nothing. If the
+     source shows activity *after* it closed (the payment bounced), ask
+     the user whether to reopen it.
+   - **Matches only a closed item, new occurrence** (next month's bill) →
+     create a new item, with the period in the headline ("Pay water bill,
+     January 2027").
+   - **Might be a duplicate, can't tell** → create it and mention the pair
+     in chat. A visible duplicate is cheaper than a dropped commitment.
+     Never merge or close one of the pair on your own.
+3. **Preserve user placements**: GTD list, ordering, tags, projects,
+   areas, notes, and timelines the user set are never overwritten by a
+   refresh. **This rule wins over rules 7 and 8.** The data does not
+   record who placed an item, so treat every item already on the board
+   outside Inbox as placed by the user, and suggest changes in chat. The
+   table under "Act or suggest" lists the only exceptions.
+4. **Never delete, and never read absence as an answer.** There is no
+   delete action. An item missing from a source stays open:
+   - Source unreadable or only partly read → change nothing on its account.
+   - Item with no recorded source, or `Source: chat` → it was never
+     expected upstream, so its absence means nothing.
+   - Read completely and the item is simply gone → ask in chat.
+   - The source *says* it was cancelled → that is evidence; use rule 6.
+5. **Silence means nothing changed.** Write to the timeline only when an
+   item actually changed, with at most one `refreshed` entry per item per
+   run: send all of an item's changes in one **refresh item** call.
+   - Never log that you checked, asked, or found nothing.
+   - Keep existing wording unless the facts changed. Write absolute dates.
+   - A detail-only change is saved **without** an entry and its `note` is
+     dropped. Before replacing detail, carry over every fact still true;
+     if one would be lost, or the reason matters, add a note entry first.
+   - Before adding a note, check the timeline doesn't already say it.
+6. **Close what is over, and only that.** Closed items never come back on
+   their own, so a passed date alone is never a reason to close:
    - **Verified finished** (the source shows it was done) → Done
-     (`status: "done"`), with the evidence in the note.
-   - **Moot** (the event passed and no action is possible any more) →
+     (`status: "done"`), with the evidence in the note. Send any other
+     changes separately: a `status: "done"` call ignores them.
+   - **Moot** (the event passed or was cancelled, no action is possible
+     any more, and nothing is left to follow up, such as a refund) →
      Archive (`gtd_list: "archive"`), with the reason in the note.
    - **Overdue but still actionable** (an unpaid bill, an unbooked
-     appointment), or you can't tell → keep it open and raise it with
-     the user in chat. Never auto-close it.
-7. **Triages Inbox the same day, and wakes Delayed items.** Triage covers
-   only items in Inbox and items this run creates: what is in motion goes
-   to Doing, what is not goes to Delayed with a wake date, and date-only
-   items go to calendar + Sent. If Doing looks overfull, suggest what to
-   defer; don't move it. A Delayed item whose wake date has arrived goes
-   back to Doing in one update — that carries out the placement rather
-   than overriding it.
-8. **Slots new items in by importance**: overdue and nearest due date
-   first, then `needs-you`, with `deprioritized` last. Reposition only
-   the items this run triaged, created, or woke: call **set order** with
-   the whole list, existing items in their current relative order and
-   the new ones slotted in.
-9. Is the backstop, not the only update: when state changes during the
-   day (something got done, a decision landed), update the board then,
-   not at tomorrow's refresh.
+     appointment), partial evidence, or you can't tell → keep it open and
+     raise it in chat, every run until it is resolved.
+   - **The user reopened it** after you closed it → don't close it again on
+     the same evidence. Ask.
+7. **Triage Inbox the same day, and wake Delayed items.** Triage covers
+   only items in Inbox and items this run creates; the chart below gives
+   the order of checks. An item the user moved *back* to Inbox is not
+   re-triaged: ask what they want. If Doing looks overfull, suggest what
+   to defer; don't move it.
+   - **Wake**: when a Delayed item's date arrives, move it to Doing in one
+     **refresh item** call that also resets `date`: to the due date from
+     its `Due` line, or to null if it was only a wake date. If you can't
+     tell which it was, keep the date. This carries out the placement
+     rather than overriding it.
+   - **Parked after its date**: if the timeline shows the user moved it to
+     Delayed *after* that date arrived, the date is stale, not a wake date.
+     Don't wake it; treat it as having none.
+   - **No wake date**: leave it in Delayed, and list it in every report
+     with a proposed date until the user picks one. Nothing sleeps
+     forever.
+   - **Sent**: when the date arrives, look for the reply or result. Close
+     it under rule 6, or raise it in chat and suggest a follow-up. Sent
+     items without a date are listed the same way as Delayed ones.
+8. **Slot new items in by importance**: overdue and nearest due date
+   first, then `needs-you`, then the rest, with `deprioritized` last.
+   Reposition only the items this run triaged, created, or woke: put each
+   one directly above the first existing item it outranks, then call
+   **set order** once per list with the whole list. Existing items keep
+   their relative order. Placed nothing? Don't call it.
+9. **This is the backstop, not the only update.** When state changes
+   during the day (something got done, a decision landed), update the
+   board then, not at tomorrow's refresh. What the user says in chat is
+   an instruction and outranks every rule here.
+10. **Report once per run, in chat.** One short message with only the
+    sections that apply: overdue; waiting on the user's decision; Sent
+    items to follow up; questions and suggestions; parked without a date;
+    what you closed and why; sources you couldn't read. If you shorten a
+    section, give the full count. Nothing to say → send nothing.
+
+### Triage: where a new item goes
+
+For items in Inbox and items this run creates. Take the first match. Create
+a new item directly in its final list, so it starts with one entry.
+
+```mermaid
+flowchart TD
+    Item([New or Inbox item]) --> Back{Did the user move it<br/>back to Inbox?}
+    Back -->|yes| Ask[Leave it in Inbox<br/>Ask in chat]
+    Back -->|no| Over{Verified finished<br/>or moot?}
+    Over -->|yes| Close[Close it<br/>by rule 6]
+    Over -->|no| Clear{Clear what it needs,<br/>with no user<br/>decision pending?}
+    Clear -->|no| Need[Doing<br/>tag needs-you<br/>Ask in chat]
+    Clear -->|yes| Wait{Waiting on others,<br/>or only a date<br/>to remember?}
+    Wait -->|yes| Sent[Sent<br/>date is the day to check<br/>Add to calendar if missing]
+    Wait -->|no| Now{In motion, overdue<br/>or due today?}
+    Now -->|yes| Doing[Doing]
+    Now -->|no| Delayed[Delayed<br/>with a wake date]
+```
+
+A finished or moot commitment that is not on the board yet needs no item.
+If nothing suggests a wake date, use one week from today.
+
+### Review: what happens to an open item
+
+For every open item outside Inbox. "Can't tell" and partial evidence count
+as no evidence: the item stays open and goes on to the checks for its list.
+
+```mermaid
+flowchart TD
+    Item([Open item outside Inbox]) --> Over{Evidence that it is<br/>finished or moot?}
+    Over -->|no| Which{Which list?}
+    Over -->|yes| Re{Did the user reopen it<br/>since that evidence?}
+    Re -->|yes| AskRe[Keep it open<br/>Ask in chat]
+    AskRe --> Which
+    Re -->|no| Kind{Which one?}
+    Kind -->|verified finished| Done[Done<br/>evidence in the note]
+    Kind -->|moot| Archive[Archive<br/>reason in the note]
+    Which -->|Delayed| Wake{Usable wake date?}
+    Wake -->|none or stale| NoDate[Stay in Delayed<br/>Propose a date in chat]
+    Wake -->|still ahead| Sleep[Stay in Delayed]
+    Wake -->|arrived| ToDoing[Move to Doing<br/>and reset the date]
+    Which -->|Sent| Check{Check date?}
+    Check -->|none| SentAsk[Stay in Sent<br/>Propose a date in chat]
+    Check -->|still ahead| SentWait[Stay in Sent]
+    Check -->|arrived| Follow[Stay in Sent<br/>Suggest a follow-up in chat]
+    Which -->|Doing| Late{Date passed?}
+    Late -->|yes| Overdue[Stay in Doing<br/>Raise as overdue in chat]
+    Late -->|no| Keep[Stay in Doing]
+```
+
+### Act or suggest
+
+For items already on the board outside Inbox:
+
+| Change | What to do |
+| --- | --- |
+| Close: verified finished or moot | Act (rule 6) |
+| Wake a Delayed item whose date arrived | Act (rule 7) |
+| Date, on a Doing or Sent item | Act if the *source's* date moved. If the latest date entry is `date_changed` (the user's, or made for them) and the source has not moved since, keep it |
+| Date, on a Delayed item | It is a wake date: never overwrite it with a source date. Update the `Due` line, and tell the user if the item is now due on or before its wake date |
+| Detail: new facts from a source | Act, within rule 5 |
+| `needs-you` tag | Act: it is yours to maintain. Don't re-add one the user removed unless there is a new question |
+| Any other move between lists, order, area, project, other tags | Suggest |
+| Project status | Suggest, and list any items still open in the project |
+| Headline | Leave it; suggest if it is now wrong |
+
+```mermaid
+flowchart TD
+    Want([You want to change an item]) --> Told{Did the user<br/>ask for it?}
+    Told -->|yes| Act[Do it now<br/>with the reason as the note]
+    Told -->|no| Ev{Clear evidence from<br/>a source you could read,<br/>or a date that arrived?}
+    Ev -->|no| Keep[Change nothing<br/>Keep it open and in place]
+    Ev -->|yes| Allowed{In Inbox, new this run,<br/>or marked Act<br/>in the table?}
+    Allowed -->|yes| Act
+    Allowed -->|no| Suggest[Change nothing<br/>Suggest it in chat]
+    Keep --> Raise[Raise it in chat<br/>if it needs an answer]
+```
+
+### When something fails
+
+- **An action returns an error** → nothing was changed. Fix the call or
+  report it; never assume it landed.
+- **Close by headline** returns the items it closed. A headline missing
+  from the result was not closed: it is unknown, already closed, or shared
+  by several open items. Use **refresh item** by id for those.
+- **The run stops halfway** → run it again. Matching makes that safe.
+- **You closed something by mistake** → tell the user, and reopen it with
+  a note when they agree.
+
+### Still the owner's choice
+
+Not decided yet. Use the default; don't invent an answer.
+
+| Choice | Default until decided |
+| --- | --- |
+| A cap on Doing, or value weights for ordering | No cap or weights. Suggest what to defer |
+| Recording who placed an item (`placed_by`) | Not recorded. Everything outside Inbox counts as the user's |
+| Separate order for GTD lists and Areas | One shared order, so **set order** on a list can shift those items in the Areas view |
+| A button to mark a project done | None in the UI. Use the project action when the user asks |
 
 ## 7. Verify before you report done
 
@@ -192,9 +389,15 @@ Schedule a daily job (early morning, user's timezone) that:
 - Run the refresh once manually → no duplicates, no placement loss (items
   already outside Inbox keep their list and relative order, except
   Delayed items whose wake date arrived), no timeline entries for
-  unchanged items.
+  unchanged items. Run it again → no new entries at all.
+- Refresh with one source unavailable → nothing from that source is closed
+  or moved, and the report names it.
+- Refresh a Delayed item that has no date → it stays put and appears in
+  the report with a proposed wake date.
+- Refresh when last month's bill is Done and this month's has arrived → a
+  new open item appears; the old one is untouched.
 - Refresh an open item that is overdue but not verified done → it stays
-  open.
+  open and appears in the report.
 - Press ↓ on the first item of a GTD list holding items from several
   areas → it moves down one place, with one timeline entry.
 - Open the board fresh → GTD lists lead (tab order GTD, Areas,

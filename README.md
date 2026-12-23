@@ -73,7 +73,7 @@ goes stale, even on days you say nothing.
 flowchart LR
     S["🗂️ <b>Your sources</b><br/>calendars · email · goals"]
     R(["🤖 <b>Muse re-reads</b><br/>once a day"])
-    U["🔄 <b>Reconcile</b><br/>match items by headline,<br/>no duplicates"]
+    U["🔄 <b>Reconcile</b><br/>match items by source and headline,<br/>no duplicates"]
     Q{"Did anything<br/>actually change?"}
     Y["📝 <b>Update + log</b><br/>one timeline entry,<br/>with the reason"]
     N["🤫 <b>Leave it alone</b><br/>no timeline noise"]
@@ -110,18 +110,23 @@ every entry on a timeline marks a real change, never routine bookkeeping.
 
 The refresh follows these rules:
 
-- Items are **upserted by headline**, so the same commitment never
-  duplicates.
+- Items are **matched before anything is created**, by source and then
+  headline, so the same commitment never duplicates. A new occurrence of
+  something already closed, like next month's bill, gets its own item.
 - **Your placements win** — GTD list, ordering, tags, projects, notes, and
   timelines you set are preserved. The board doesn't record who placed
   an item, so everything already outside Inbox counts as yours: the
   refresh suggests moving or reordering it in chat rather than doing it.
-- Open items that vanish upstream are cleaned up; **Done and Archive items
-  are permanent** and are never deleted or resurrected.
+  It acts alone only to close what is verifiably over, wake a Delayed item
+  on its date, and carry over facts that changed at the source.
+- **Nothing is ever deleted.** An item that disappears from its source, or
+  whose source can't be read, stays open, and Muse asks you if it matters.
+  **Done and Archive items are permanent** and are never resurrected by a
+  refresh; you can reopen them.
 - **Finished items auto-close.** When the refresh verifies an item's
   underlying commitment is done (its tracked item/goal was closed), it
   sends an explicit close marker (`status: "done"` on the item refresh,
-  or the headline in a bulk `closedHeadlines` list) and the item moves
+  or its headline in a bulk `POST /api/refresh/close`) and the item moves
   to Done with one "Closed by the daily refresh" timeline entry —
   never silently deleted, never carried forward in Sent. The
   refresh checks recently completed items explicitly rather than
@@ -130,6 +135,11 @@ The refresh follows these rules:
   and nothing can be done any more, the item moves to Archive with the
   reason. If it is overdue but still actionable — an unpaid bill, an
   unbooked appointment — it stays open and Muse raises it with you.
+- **Nothing sleeps forever.** Delayed items come back on their wake date.
+  Delayed and Sent items without a date are listed for you, with a
+  suggested one, until you pick.
+- **When in doubt, Muse keeps the item open, leaves it where you put it,
+  and asks.**
 - A timeline entry is written **only when an item actually changed** —
   meaningfully: its date, area, GTD list, or project. A refresh that
   merely rewords an item's detail writes no entry, and wording that is
@@ -137,6 +147,32 @@ The refresh follows these rules:
   refresh reuses existing wording unless the facts changed, and states
   absolute dates ("by Dec 20") instead of relative countdowns ("in 3
   days") that would force a rewording every day.
+
+This is the life of an item. Solid arrows are what Muse does on its own;
+dotted arrows happen when you say so.
+
+```mermaid
+flowchart LR
+    New([New commitment]) --> Inbox[Inbox<br/>triaged the same day]
+    Inbox -->|in motion, due,<br/>or needs you| Doing[Doing]
+    Inbox -->|waiting on others<br/>or date only| Sent[Sent<br/>checked on its date]
+    Inbox -->|not yet| Delayed[Delayed<br/>sleeps until its wake date]
+    Delayed -->|wake date arrives| Doing
+    Doing -.->|you hand it off| Sent
+    Doing -.->|you park it| Delayed
+    Sent -.->|back to you| Doing
+    Doing --> Over{Over?}
+    Sent --> Over
+    Delayed --> Over
+    Over -->|verified finished| Done[Done]
+    Over -->|nothing left to do| Archive[Archive]
+    Over -->|overdue or unsure| Open[Stays open, same list<br/>Muse raises it in chat]
+    Done -.->|you reopen it| Doing
+    Archive -.->|you reopen it| Doing
+```
+
+The step-by-step decision charts Muse follows are in
+[`BUILD.md`](BUILD.md#6-set-up-the-daily-refresh).
 
 ### Watch it work
 
@@ -268,6 +304,10 @@ Everything the UI can do, the agent can do through the same operations:
 | Add note entry   | Append a timestamped note to the item's timeline          |
 | Tag / untag      | Add or remove free-form tags                              |
 | Assign project   | Link an item to a project, or create the project          |
+| Update project   | Change a project's name, status, or note                  |
+| Edit item        | Change an item's headline or detail                       |
+| Refresh item     | Daily-refresh update: one entry, or none if nothing changed |
+| Close by headline | Move verified-finished items to Done in bulk             |
 | Mark done / archive / reopen | Close or revive an item, logged with its reason |
 | Rename list label | Change a GTD list's display name; the key never changes |
 | Get timeline     | Read an item's full timeline                              |
@@ -336,14 +376,14 @@ SQLite tables (see `schema.sql`):
 
 Timeline entry types: `created`, `moved`, `date_changed`, `tag_added`,
 `tag_removed`, `project_assigned`, `project_status`, `done`, `archived`,
-`reopened`, `edited`, and `note` (a pure note with no change). Items have
-no note column — a note lives on the entry it explains, or as its own
+`reopened`, `edited`, `refreshed` (one daily-refresh update), and `note`
+(a pure note with no change). Items have no note column — a note lives on the entry it explains, or as its own
 `note` entry. `has_notes` in the API state means the item has at least one
 entry carrying note text.
 
 All data access lives in `db.js`; `server.js` is a thin Express API over it.
-Every mutating endpoint accepts an optional `note` that is stored on the
-timeline entry the change produces:
+Item changes accept an optional `note` that is stored on the timeline entry
+the change produces:
 
 - `GET /api/state` — everything the UI needs in one call
 - `POST /api/items`, `PATCH /api/items/:id` (headline, detail, area, GTD
@@ -352,7 +392,13 @@ timeline entry the change produces:
 - `POST /api/items/:id/move` — reorder up/down
 - `POST /api/items/order` — put items of one GTD list in the given order
   (`{ "ids": [3, 1, 2] }`); writes no timeline entries
-- `POST /api/items/:id/notes` — append a note entry
+- `POST /api/items/:id/refresh` — daily-refresh update (detail, date, area,
+  GTD list, project, or `status: "done"`); one `refreshed` or `done` entry,
+  or none if nothing meaningful changed. Closed items are left untouched
+- `POST /api/refresh/close` — close finished items by exact headline
+  (`{ "headlines": ["..."], "note": "..." }`); returns the items closed and
+  skips headlines without exactly one open match
+- `POST /api/items/:id/notes` — append a note entry (`{ "text": "..." }`)
 - `PATCH /api/items/:id/date` — set/clear the date (`YYYY-MM-DD` or null)
 - `POST /api/items/:id/tags`, `DELETE /api/items/:id/tags/:tagId`
 - `GET /api/items/:id/timeline` — entries, newest first
