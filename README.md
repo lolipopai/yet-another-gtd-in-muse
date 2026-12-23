@@ -2,6 +2,8 @@
 
 **Your agent keeps the book. You can read it.**
 
+![Who does what: you talk and decide, your agent keeps the board current, the board shows six GTD lists](docs/readme-overview.png)
+
 GTD works when the system is trusted, and it is trusted only while it is
 current. The upkeep — capturing, filing, reviewing, closing — is exactly
 the part people drop when life gets busy, and then the list goes stale
