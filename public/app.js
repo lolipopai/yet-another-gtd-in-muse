@@ -111,7 +111,9 @@ function takeChangeNote() {
   return v || undefined;
 }
 
-function card(item) {
+// `scope` is the kind of column the card sits in, so ↑/↓ trade places with
+// the neighbor shown there.
+function card(item, scope) {
   const el = document.createElement('div');
   el.className = 'card' + (closed(item) ? ' closed' : '');
   const proj = state.projects.find(p => p.id === item.project_id);
@@ -132,7 +134,7 @@ function card(item) {
   el.addEventListener('click', () => openDrawer(item.id));
   el.querySelectorAll('[data-move]').forEach(b => b.addEventListener('click', async e => {
     e.stopPropagation();
-    await api('POST', `/api/items/${item.id}/move`, { direction: b.dataset.move, scope: view === 'gtd' ? 'gtd' : 'area' });
+    await api('POST', `/api/items/${item.id}/move`, { direction: b.dataset.move, scope });
     refresh();
   }));
   return el;
@@ -143,7 +145,7 @@ function card(item) {
 // so a long board folds down to what matters. The rename (✎) button is
 // GTD-list only: list labels are renameable, area/project names are not
 // renamed from here.
-function column(title, items, groupKey = null, { rename = false } = {}) {
+function column(title, items, groupKey = null, { rename = false, scope = 'gtd' } = {}) {
   const col = document.createElement('section');
   col.className = 'column';
   if (!groupKey) {
@@ -169,7 +171,7 @@ function column(title, items, groupKey = null, { rename = false } = {}) {
     }
     if (collapsed) return col;
   }
-  items.filter(visible).forEach(i => col.appendChild(card(i)));
+  items.filter(visible).forEach(i => col.appendChild(card(i, scope)));
   return col;
 }
 
@@ -198,7 +200,7 @@ function projectSection(title, projects, sectionKey, defaultCollapsed, extraColu
     row.dataset.section = sectionKey;
     projects.forEach(p => {
       const items = state.items.filter(i => i.project_id === p.id);
-      row.appendChild(column(`${p.name} [${p.status}]`, items, `project:${p.id}`));
+      row.appendChild(column(`${p.name} [${p.status}]`, items, `project:${p.id}`, { scope: 'project' }));
     });
     if (extraColumn) row.appendChild(extraColumn);
     section.appendChild(row);
@@ -223,7 +225,9 @@ function render() {
   });
 
   const areaSel = document.getElementById('add-area');
+  const areaValue = areaSel.value;
   areaSel.innerHTML = state.areas.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
+  if (areaValue) areaSel.value = areaValue;
 
   const addGtd = document.getElementById('add-gtd');
   const addGtdValue = addGtd.value;
@@ -236,10 +240,10 @@ function render() {
   board.innerHTML = '';
   board.className = view === 'projects' ? 'projects-view' : '';
   if (view === 'areas') {
-    state.areas.forEach(a => board.appendChild(column(a.name, state.items.filter(i => i.area_id === a.id && !closed(i)), `area:${a.id}`)));
+    state.areas.forEach(a => board.appendChild(column(a.name, state.items.filter(i => i.area_id === a.id && !closed(i)), `area:${a.id}`, { scope: 'area' })));
     // Items with no area would otherwise be missing from this view entirely.
     const noArea = state.items.filter(i => i.area_id == null && !closed(i));
-    if (noArea.length) board.appendChild(column('No area', noArea, 'area:none'));
+    if (noArea.length) board.appendChild(column('No area', noArea, 'area:none', { scope: 'area' }));
     board.appendChild(column(labels().done, state.items.filter(i => i.gtd_list === 'done'), 'area:done'));
     board.appendChild(column(labels().archive, state.items.filter(i => i.gtd_list === 'archive'), 'area:archive'));
   } else if (view === 'gtd') {
@@ -249,7 +253,7 @@ function render() {
     const ongoing = state.projects.filter(p => p.status !== 'done' && p.status !== 'archived');
     const done = state.projects.filter(p => p.status === 'done' || p.status === 'archived');
     board.appendChild(projectSection('Ongoing', ongoing, 'projects:ongoing', false,
-      column('No project', state.items.filter(i => !i.project_id && !closed(i)), 'project:none')));
+      column('No project', state.items.filter(i => !i.project_id && !closed(i)), 'project:none', { scope: 'project' })));
     board.appendChild(projectSection('Done & archived', done, 'projects:done', true));
     board.querySelectorAll('.project-columns').forEach(r => { r.scrollLeft = sectionScroll.get(r.dataset.section) || 0; });
   }
@@ -267,7 +271,14 @@ async function loadTimeline(id) {
     </li>`).join('');
 }
 
+// Unsent text belongs to the item it was typed on: clear it when the drawer
+// changes item, or it would be saved permanently on the wrong one.
+function clearDrawerInputs() {
+  ['d-change-note', 'd-note-input', 'd-tag-input'].forEach(i => { document.getElementById(i).value = ''; });
+}
+
 async function openDrawer(id) {
+  if (id !== openItemId) clearDrawerInputs();
   openItemId = id;
   document.getElementById('drawer').hidden = false;
   fillDrawer(state.items.find(i => i.id === id));
@@ -320,6 +331,7 @@ function fillDrawer(item) {
 
 document.getElementById('drawer-close').onclick = () => {
   document.getElementById('drawer').hidden = true; openItemId = null;
+  clearDrawerInputs();
 };
 document.getElementById('d-tag-form').onsubmit = async e => {
   e.preventDefault();
@@ -341,7 +353,7 @@ document.getElementById('ask-Muse').onclick = async e => {
 document.getElementById('add-item').onsubmit = async e => {
   e.preventDefault();
   const f = new FormData(e.target);
-  await api('POST', '/api/items', { headline: f.get('headline'), area_id: +f.get('area_id'), gtd_list: f.get('gtd_list') });
+  await api('POST', '/api/items', { headline: f.get('headline'), area_id: f.get('area_id') ? +f.get('area_id') : null, gtd_list: f.get('gtd_list') });
   e.target.reset(); refresh();
 };
 document.getElementById('add-project').onsubmit = async e => {
@@ -350,5 +362,8 @@ document.getElementById('add-project').onsubmit = async e => {
   await api('POST', '/api/projects', { name: f.get('name') });
   e.target.reset(); refresh();
 };
+
+// A failed action must say so instead of looking like nothing happened.
+window.addEventListener('unhandledrejection', e => alert(`That didn't work: ${e.reason?.message || e.reason}`));
 
 refresh();

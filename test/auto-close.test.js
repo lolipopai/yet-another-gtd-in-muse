@@ -13,7 +13,7 @@ process.env.GTD_DB = path.join(
 const store = require('../db');
 
 test('refresh status:done closes an open item with one done entry', () => {
-  const item = store.createItem({ headline: 'Trader Joe complaint', gtd_list: 'sent' });
+  const item = store.createItem({ headline: 'Refund request', gtd_list: 'sent' });
   const before = store.getTimeline(item.id).length;
   const out = store.refreshItem(item.id, { status: 'done', note: 'Check arrived' });
   assert.strictEqual(out.gtd_list, 'done');

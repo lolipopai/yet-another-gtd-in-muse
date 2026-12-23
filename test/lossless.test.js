@@ -85,6 +85,28 @@ test('a note survives when the change it rode on was a no-op', () => {
   store.addTag(id, 'calls');
   store.addTag(id, 'calls', 'tag reason');
   assert.deepStrictEqual([latest(id).entry_type, latest(id).note], ['note', 'tag reason']);
+  store.removeTag(id, 9999, 'untag reason');
+  assert.deepStrictEqual([latest(id).entry_type, latest(id).note], ['note', 'untag reason']);
   store.moveItem(id, 'up', 'gtd', 'move reason');
   assert.deepStrictEqual([latest(id).entry_type, latest(id).note], ['note', 'move reason']);
+});
+
+test('updates reject blank names and unknown project statuses', () => {
+  const { id } = store.createItem({ headline: 'Named' });
+  assert.throws(() => store.updateItem(id, { headline: '  ' }), /headline is required/);
+  assert.strictEqual(item(id).headline, 'Named');
+  const project = store.createProject({ name: 'Shed' });
+  assert.throws(() => store.updateProject(project.id, { status: 'completed' }), /invalid project status/);
+  assert.throws(() => store.updateProject(project.id, { name: '' }), /name is required/);
+  assert.strictEqual(store.updateProject(project.id, { status: 'done' }).status, 'done');
+});
+
+test('refresh saves a detail whose currency or sign changed', () => {
+  const { id } = store.createItem({ headline: 'Budget', detail: 'Pay $50, balance 20' });
+  for (const detail of ['Pay €50, balance 20', 'Pay €50, balance -20', 'Pay €50, balance 20%']) {
+    store.refreshItem(id, { detail });
+    assert.strictEqual(item(id).detail, detail);
+  }
+  store.refreshItem(id, { detail: 'pay €50 - balance: 20%' }); // punctuation only
+  assert.strictEqual(item(id).detail, 'Pay €50, balance 20%');
 });

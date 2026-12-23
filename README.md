@@ -161,7 +161,8 @@ flowchart LR
     Doing -.->|you hand it off| Sent
     Doing -.->|you park it| Delayed
     Sent -.->|back to you| Doing
-    Doing --> Over{Over?}
+    Inbox --> Over{Over?}
+    Doing --> Over
     Sent --> Over
     Delayed --> Over
     Over -->|verified finished| Done[Done]
@@ -350,7 +351,7 @@ as a Muse Space they are exposed as named actions Muse calls directly.
 
 ## Quick start
 
-Requires Node.js >= 22.5 (uses the built-in `node:sqlite`).
+Requires Node.js >= 22.13 (uses the built-in `node:sqlite`).
 
 ```bash
 npm install
@@ -359,7 +360,8 @@ npm start      # http://localhost:3000
 ```
 
 Set `PORT` to change the port, `GTD_DB` to change the database file location.
-Delete `gtd.db` to start over.
+Delete `gtd.db` to start over. Without the demo data the board starts with no
+areas; add your own with `POST /api/areas` (`{ "name": "Home" }`).
 
 ## Data model
 
@@ -389,7 +391,8 @@ the change produces:
 - `POST /api/items`, `PATCH /api/items/:id` (headline, detail, area, GTD
   list, project, date — every change logs a timeline entry; a `note` with
   no other change appends a note entry)
-- `POST /api/items/:id/move` — reorder up/down
+- `POST /api/items/:id/move` — reorder one place (`{ "direction": "up" | "down",
+  "scope": "area" | "gtd" | "project" }`; scope defaults to `area`)
 - `POST /api/items/order` — put items of one GTD list in the given order
   (`{ "ids": [3, 1, 2] }`); writes no timeline entries
 - `POST /api/items/:id/refresh` — daily-refresh update (detail, date, area,

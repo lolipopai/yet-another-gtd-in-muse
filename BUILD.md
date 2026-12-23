@@ -60,13 +60,13 @@ conventions, semantics must match):
 | get state | Full board: areas, GTD lists, projects, tags, counts, per-item `has_notes` |
 | create item | File a new commitment (headline, detail, area, GTD list, optional date/project/`note`). Tags are separate calls |
 | edit item | Change headline or detail; optional `note` |
-| move item | Change area / GTD list, or step up/down one place; optional `note` |
+| move item | Change area / GTD list, or step up/down one place within its area, GTD list, or project (`scope`: `area`, `gtd`, `project`; default `area`); optional `note` |
 | set order | Put items of one GTD list in a given order in a single call; writes no timeline entries |
 | set item date | Set or clear the date (a real `YYYY-MM-DD` day, or null); optional `note` |
 | add note entry | Append a timestamped `note` entry to the timeline |
 | tag / untag | Add or remove free-form tags; optional `note` |
 | assign project | Link an item to a project, or create the project |
-| update project | Change name, status, or note. A status change is logged on every item in it. `note` also replaces the project's own note, so include any old text worth keeping |
+| update project | Change name, status (`active`, `done`, `archived`), or note. A status change is logged on every item in it. `note` also replaces the project's own note, so include any old text worth keeping |
 | create area | Add a life area |
 | mark done / archive / reopen | Close or revive an item; optional `note` |
 | refresh item | How the daily refresh changes an item's fields (`POST /api/items/:id/refresh`): detail, date, area, GTD list, project, or `status: "done"`, plus `note`. Logs one entry, or none if nothing meaningful changed. Leaves closed items alone, can't change the headline, and refuses any other `status` or a Delayed item without a date |
@@ -95,19 +95,22 @@ Reproduce `public/` behavior:
   compete for attention. Closing a project does not close its items, so
   that section's header also counts any still open ("Done & archived (1)
   · 2 open items").
-- **Item detail sheet**: headline, detail, date (editable), area/GTD list,
-  project, tags, move controls (↑/↓, Mark done / Archive / Reopen), and
-  the **timeline** — newest first, each entry showing what changed and its
-  note.
+- **Cards**: headline, detail, tags, date, project, and ↑/↓, which trade
+  places with the next card in the same column.
+- **Item detail sheet**: headline, date (editable), area/GTD list,
+  project, tags, Mark done / Archive / Reopen, and the **timeline** —
+  newest first, each entry showing what changed and its note.
 - **"Note for the next change (optional)"** field in the item sheet: text
   entered there attaches to the next move/date/tag/project/close action as
   that entry's note, then clears. A separate **Add a note** form appends a
   pure `note` entry.
-- **Ask Muse buttons** (English labels): each item sheet has an
-  **Ask Muse** button that copies
-  `About my board item "<headline>", I want to update: ` to the clipboard
-  (copied state: "Copied — paste it in chat"), and the board footer has a
-  **Chat with Muse** entry copying `About my GTD board, I want to chat: `.
+- **Ask Muse buttons** (English labels): the board header has a button
+  naming the open tab (**Ask Muse — GTD lists**) that copies
+  `About my Muse Dash — GTD lists tab, I want to chat: `, plus the tag
+  filter when one is set, as in `public/app.js`. Your Space adds one that
+  `public/` does not have: an **Ask Muse** button on each item sheet that
+  copies `About my board item "<headline>", I want to update: `. Both
+  confirm once copied ("Copied — paste into chat").
   Spaces cannot open chat directly; copy-paste is the mechanism. Include a
   manual-copy fallback when the clipboard API is unavailable.
 - Closed items render struck-through with a Done/Archive chip and leave
@@ -193,7 +196,9 @@ flowchart TD
    action: get the state, match, then call **refresh item** or **create
    item**. Match on the recorded source first (§5), then on the headline
    ignoring case and punctuation, including earlier headlines recorded in
-   `edited` entries.
+   `edited` entries. **Get state** returns neither the source nor earlier
+   headlines: both are on the timeline, so call **get timeline** for the
+   items, open and closed, before you decide a commitment is new.
    - **Matches an open item** → update that item. Keep its headline.
    - **Matches only a closed item, same occurrence** → do nothing. If the
      source shows activity *after* it closed (the payment bounced), ask
@@ -327,7 +332,8 @@ flowchart TD
 
 ### Act or suggest
 
-For items already on the board outside Inbox:
+For items already on the board outside Inbox before this run. Inbox items and
+items this run creates follow the triage chart instead.
 
 | Change | What to do |
 | --- | --- |
@@ -345,9 +351,11 @@ For items already on the board outside Inbox:
 flowchart TD
     Want([You want to change an item]) --> Told{Did the user<br/>ask for it?}
     Told -->|yes| Act[Do it now<br/>with the reason as the note]
-    Told -->|no| Ev{Clear evidence from<br/>a source you could read,<br/>or a date that arrived?}
+    Told -->|no| Fresh{In Inbox,<br/>or new this run?}
+    Fresh -->|yes| Triage[Use the triage chart]
+    Fresh -->|no| Ev{Clear evidence from<br/>a source you could read,<br/>or a date that arrived?}
     Ev -->|no| Keep[Change nothing<br/>Keep it open and in place]
-    Ev -->|yes| Allowed{In Inbox, new this run,<br/>or marked Act<br/>in the table?}
+    Ev -->|yes| Allowed{Marked Act<br/>in the table?}
     Allowed -->|yes| Act
     Allowed -->|no| Suggest[Change nothing<br/>Suggest it in chat]
     Keep --> Raise[Raise it in chat<br/>if it needs an answer]

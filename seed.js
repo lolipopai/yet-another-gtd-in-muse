@@ -1,11 +1,11 @@
 // Seeds GENERIC demo data so the app is explorable out of the box.
-// Run once: `npm run seed`. Safe to re-run (no-op if items already exist).
+// Run once: `npm run seed`. Safe to re-run (no-op unless the database is empty).
 // Delete gtd.db to start clean.
 const store = require('./db');
 
 const state = store.getState();
-if (state.items.length) {
-  console.log('Database already has items; skipping seed.');
+if (state.items.length || state.areas.length || state.projects.length) {
+  console.log('Database already has data; skipping seed.');
   process.exit(0);
 }
 

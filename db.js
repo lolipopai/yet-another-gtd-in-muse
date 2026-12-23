@@ -1,4 +1,4 @@
-// Data layer for gtd-dash. SQLite via Node's built-in node:sqlite (Node >= 22.5).
+// Data layer for gtd-dash. SQLite via Node's built-in node:sqlite (Node >= 22.13).
 // To move to Supabase/Postgres later, reimplement the functions in this file
 // against the Supabase client or pg — the API surface in server.js stays the same.
 //
@@ -25,6 +25,9 @@ const DEFAULT_LABELS = {
 // Pre-six-list keys, mapped in place by migrate() on startup.
 const LEGACY_LISTS = { next: 'doing', waiting: 'sent', someday: 'delayed' };
 const CLOSED = new Set(['done', 'archive']);
+const PROJECT_STATUSES = ['active', 'done', 'archived'];
+// moveItem scope -> the item field that defines its column.
+const MOVE_COLUMNS = { area: 'area_id', gtd: 'gtd_list', project: 'project_id' };
 migrate();
 
 // --- Migration from the pre-timeline schema (items.note + history table) ---
@@ -32,6 +35,17 @@ function migrate() {
   // FK enforcement off during migration: rebuilding items would otherwise
   // cascade-delete the timeline rows that reference it.
   db.exec('PRAGMA foreign_keys = OFF');
+  // One transaction: an interrupted upgrade must leave the old database
+  // intact, never half-copied. (The pragma has no effect inside one.)
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    migrateTables();
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  db.exec('PRAGMA foreign_keys = ON');
+}
+
+function migrateTables() {
   const cols = db.prepare("PRAGMA table_info(items)").all().map(c => c.name);
   const hasHistory = db.prepare(
     "SELECT name FROM sqlite_master WHERE type='table' AND name='history'").get();
@@ -81,15 +95,18 @@ function migrate() {
   for (const [from, to] of Object.entries(LEGACY_LISTS)) {
     db.prepare('UPDATE items SET gtd_list = ? WHERE gtd_list = ?').run(to, from);
   }
-  db.exec('PRAGMA foreign_keys = ON');
 }
 
 // Wording comparison for refresh noise control: text that differs only
 // in case, whitespace, or punctuation is the SAME text. A refresh that
 // merely rephrases an item must not rewrite the stored wording or earn
 // a timeline entry; only a normalized difference is new substance.
+// Currency, percent, plus, and a minus sign before a number carry meaning
+// ($50 is not €50), so they are kept.
 function normalizeText(s) {
-  return String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return String(s ?? '').toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{Sc}%+-]|(?<=[\p{L}\p{N}])-|-(?!\p{N})/gu, ' ')
+    .replace(/\s+/g, ' ').trim();
 }
 
 // Run a mutation as one transaction. The change and the timeline entry that
@@ -152,7 +169,8 @@ function createItem({ headline, detail = '', area_id = null, gtd_list = 'inbox',
   if (!headline || !headline.trim()) throw new Error('headline is required');
   if (!GTD_LISTS.includes(gtd_list)) throw new Error(`invalid gtd_list: ${gtd_list}`);
   date = checkDate(date);
-  const max = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM items WHERE area_id IS ?').get(area_id).m;
+  // Board-wide maximum, so a new item lands last in every view.
+  const max = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM items').get().m;
   const info = db.prepare(
     `INSERT INTO items (headline, detail, area_id, gtd_list, project_id, date, sort_order)
      VALUES (?, ?, ?, ?, ?, ?, ?)`).run(headline.trim(), detail, area_id, gtd_list, project_id, date, max + 1);
@@ -167,6 +185,7 @@ function createItem({ headline, detail = '', area_id = null, gtd_list = 'inbox',
 function updateItem(id, patch) {
   const item = db.prepare('SELECT * FROM items WHERE id = ?').get(id);
   if (!item) throw new Error('item not found');
+  if (patch.headline !== undefined && !String(patch.headline ?? '').trim()) throw new Error('headline is required');
   const note = patch.note || '';
   const sets = [], vals = [];
   const set = (col, v) => { sets.push(`${col} = ?`); vals.push(v); };
@@ -345,19 +364,25 @@ function setOrder(ids) {
   return rows().map(itemWithTags);
 }
 
-// Swap sort_order with the neighbor above/below within the same area (scope=area)
-// or the same GTD list (scope=gtd). sort_order is assigned per area, so
-// neighbors in a GTD list can hold the same value; swapping equal values
-// would change nothing, so ties are broken first.
+// Swap sort_order with the neighbor above/below in the same column: the same
+// area (scope=area), GTD list (scope=gtd), or project (scope=project). Area
+// and "No project" columns don't mix open and closed items, so a move there
+// skips the ones not shown beside it. Older databases can hold equal
+// sort_order values; swapping those would change nothing, so ties are
+// broken first.
 function moveItem(id, direction, scope = 'area', note = '') {
+  if (direction !== 'up' && direction !== 'down') throw new Error(`invalid direction: ${direction}`);
+  if (!Object.hasOwn(MOVE_COLUMNS, scope)) throw new Error(`invalid scope: ${scope}`);
   let item = db.prepare('SELECT * FROM items WHERE id = ?').get(id);
   if (!item) throw new Error('item not found');
-  const col = scope === 'gtd' ? 'gtd_list' : 'area_id';
-  const key = scope === 'gtd' ? item.gtd_list : item.area_id;
+  const col = MOVE_COLUMNS[scope];
+  const key = item[col];
+  const sameState = scope === 'area' || (scope === 'project' && key == null)
+    ? `AND gtd_list ${CLOSED.has(item.gtd_list) ? 'IN' : 'NOT IN'} ('done', 'archive')` : '';
   const cmp = direction === 'up' ? '<' : '>';
   const ord = direction === 'up' ? 'DESC' : 'ASC';
   let neighbor = db.prepare(
-    `SELECT * FROM items WHERE ${col} IS ? AND (sort_order ${cmp} ? OR (sort_order = ? AND id ${cmp} ?))
+    `SELECT * FROM items WHERE ${col} IS ? ${sameState} AND (sort_order ${cmp} ? OR (sort_order = ? AND id ${cmp} ?))
      ORDER BY sort_order ${ord}, id ${ord} LIMIT 1`).get(key, item.sort_order, item.sort_order, item.id);
   if (!neighbor) { // already at the edge: nothing moves, but keep the note
     if (note) logEntry(id, 'note', '', note);
@@ -390,6 +415,7 @@ function removeTag(itemId, tagId, note = '') {
   const tag = db.prepare('SELECT * FROM tags WHERE id = ?').get(tagId);
   const info = db.prepare('DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?').run(itemId, tagId);
   if (info.changes && tag) logEntry(itemId, 'tag_removed', `Tag removed: ${tag.name}`, note);
+  else if (note) logEntry(itemId, 'note', '', note); // wasn't tagged: keep the note
   return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(itemId));
 }
 
@@ -408,6 +434,8 @@ function createProject({ name, note = '' }) {
 function updateProject(id, { name, status, note }) {
   const p = db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
   if (!p) throw new Error('project not found');
+  if (name != null && !name.trim()) throw new Error('project name is required');
+  if (status != null && !PROJECT_STATUSES.includes(status)) throw new Error(`invalid project status: ${status}`);
   const newStatus = status ?? p.status;
   db.prepare('UPDATE projects SET name = ?, status = ?, note = ? WHERE id = ?')
     .run(name ?? p.name, newStatus, note ?? p.note, id);

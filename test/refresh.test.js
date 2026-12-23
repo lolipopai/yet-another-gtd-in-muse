@@ -13,26 +13,26 @@ const store = require('../db');
 
 test('refresh: reword-only and no-change write no timeline entry', () => {
   const item = store.createItem({
-    headline: 'Fifth Third bonus', detail: 'Keep $0 until Jan 20, 2027.',
+    headline: 'Account review', detail: 'Keep $100 until Jan 20, 2027.',
     date: '2027-01-20',
   });
   const before = store.getTimeline(item.id).length;
 
   // Same substance, different case/punctuation/whitespace: kept verbatim.
   let out = store.refreshItem(item.id, {
-    detail: 'keep  $0 until jan 20 2027', date: '2027-01-20',
+    detail: 'keep  $100 until jan 20 2027', date: '2027-01-20',
   });
-  assert.strictEqual(out.detail, 'Keep $0 until Jan 20, 2027.');
+  assert.strictEqual(out.detail, 'Keep $100 until Jan 20, 2027.');
   assert.strictEqual(store.getTimeline(item.id).length, before);
 
   // Substantively new wording updates the detail but still logs nothing.
-  out = store.refreshItem(item.id, { detail: 'Bonus posted; close after Jan 20, 2027.' });
-  assert.strictEqual(out.detail, 'Bonus posted; close after Jan 20, 2027.');
+  out = store.refreshItem(item.id, { detail: 'Review posted; close after Jan 20, 2027.' });
+  assert.strictEqual(out.detail, 'Review posted; close after Jan 20, 2027.');
   assert.strictEqual(store.getTimeline(item.id).length, before);
 });
 
 test('refresh: meaningful change logs one refreshed entry with diff', () => {
-  const item = store.createItem({ headline: 'Pay HOA', date: '2027-01-01' });
+  const item = store.createItem({ headline: 'Pay water bill', date: '2027-01-01' });
   const before = store.getTimeline(item.id).length;
 
   store.refreshItem(item.id, { date: '2027-01-05', gtd_list: 'sent' });

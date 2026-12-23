@@ -57,7 +57,7 @@ test('areas fold too; rename (✎) stays on GTD list headers only', () => {
     // GTD lists: group key + rename. Areas: group key, no rename.
     assert.match(render,
       /column\(label, state\.items\.filter\(i => i\.gtd_list === k\), k, \{ rename: true \}\)/);
-    assert.match(render, /column\(a\.name, state\.items\.filter\(i => i\.area_id === a\.id && !closed\(i\)\), `area:\$\{a\.id\}`\)/);
+    assert.match(render, /column\(a\.name, state\.items\.filter\(i => i\.area_id === a\.id && !closed\(i\)\), `area:\$\{a\.id\}`, \{ scope: 'area' \}\)/);
     assert.strictEqual((render.match(/rename: true/g) || []).length, 1);
     // The ✎ button renders only when rename is set.
     const column = js.slice(js.indexOf('function column('),

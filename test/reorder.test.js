@@ -1,5 +1,5 @@
-// Reordering: sort_order is assigned per area, so items from different
-// areas tie inside one GTD list. A move must still move, and is logged only
+// Reordering: databases from before sort_order was board-wide hold equal
+// values inside one GTD list. A move must still move, and is logged only
 // when it does. setOrder arranges a list in bulk without timeline noise.
 const { test } = require('node:test');
 const assert = require('node:assert');
@@ -21,7 +21,7 @@ test('move reorders items whose sort_order ties across areas', () => {
   const b = store.createItem({ headline: 'B', area_id: work.id, gtd_list: 'doing' });
   store.createItem({ headline: 'A2', area_id: home.id, gtd_list: 'sent' });
   store.createItem({ headline: 'B2', area_id: work.id, gtd_list: 'sent' });
-  assert.strictEqual(a.sort_order, b.sort_order); // the tie under test
+  store.db.exec('UPDATE items SET sort_order = 1'); // the tie under test
   const before = store.getTimeline(a.id).length;
 
   store.moveItem(a.id, 'down', 'gtd');
@@ -59,4 +59,41 @@ test('setOrder arranges items in bulk and writes no timeline entries', () => {
   assert.throws(() => store.setOrder([x.id, 9999]), /not found/);
   assert.throws(() => store.setOrder([]), /ids are required/);
   assert.deepStrictEqual(inList('delayed'), ['Y', 'X', 'Z']);
+});
+
+test('a new item lands last in its GTD list, whatever its area', () => {
+  const area = store.createArea('Brand new');
+  store.createItem({ headline: 'Newest', area_id: area.id, gtd_list: 'delayed' });
+  assert.strictEqual(inList('delayed').at(-1), 'Newest');
+});
+
+test('area moves skip closed items; project moves stay in the project', () => {
+  const area = store.createArea('Garden');
+  const [p, q] = ['P', 'Q'].map(name => store.createProject({ name }));
+  const add = (headline, project_id) =>
+    store.createItem({ headline, area_id: area.id, project_id, gtd_list: 'doing' });
+  const one = add('one', p.id);
+  const shut = add('shut', q.id);
+  add('two', q.id);
+  add('three', p.id);
+  store.updateItem(shut.id, { gtd_list: 'done' });
+  const open = () => store.getState().items
+    .filter(i => i.area_id === area.id && i.gtd_list === 'doing').map(i => i.headline);
+
+  store.moveItem(one.id, 'down', 'area');
+  assert.deepStrictEqual(open(), ['two', 'one', 'three']);
+  store.moveItem(one.id, 'down', 'project');
+  assert.deepStrictEqual(open(), ['two', 'three', 'one']);
+  // Last open item in the area: nothing moves, nothing is logged.
+  const before = store.getTimeline(one.id).length;
+  store.moveItem(one.id, 'down', 'area');
+  assert.strictEqual(store.getTimeline(one.id).length, before);
+});
+
+test('move rejects an unknown direction or scope', () => {
+  const { id } = store.createItem({ headline: 'Stay' });
+  const before = store.getTimeline(id).length;
+  assert.throws(() => store.moveItem(id), /invalid direction/);
+  assert.throws(() => store.moveItem(id, 'up', 'toString'), /invalid scope/);
+  assert.strictEqual(store.getTimeline(id).length, before);
 });
