@@ -39,3 +39,24 @@ test('closeItemsByHeadline closes open matches, skips closed/unknown', () => {
   assert.strictEqual(store.getTimeline(b.id).length, bBefore);
   assert.strictEqual(store.getState().items.length >= 3, true); // nothing deleted
 });
+
+test('refresh keeps an overdue item open unless told it is finished', () => {
+  const item = store.createItem({ headline: 'Pay water bill', gtd_list: 'doing', date: '2020-01-01' });
+  const before = store.getTimeline(item.id).length;
+  const out = store.refreshItem(item.id, { date: '2020-01-01' });
+  assert.strictEqual(out.gtd_list, 'doing');
+  assert.strictEqual(out.closed_at, null);
+  assert.strictEqual(store.getTimeline(item.id).length, before);
+});
+
+test('refresh archives a moot item with its reason, not as done', () => {
+  const item = store.createItem({ headline: 'RSVP to open house', gtd_list: 'doing', date: '2020-01-01' });
+  const before = store.getTimeline(item.id).length;
+  const out = store.refreshItem(item.id, { gtd_list: 'archive', note: 'Event has passed' });
+  assert.strictEqual(out.gtd_list, 'archive');
+  assert.ok(out.closed_at);
+  const entries = store.getTimeline(item.id);
+  assert.strictEqual(entries.length, before + 1);
+  assert.strictEqual(entries[0].note, 'Event has passed');
+  assert.match(entries[0].detail, /moved to archive/);
+});

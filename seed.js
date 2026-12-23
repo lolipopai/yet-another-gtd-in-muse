@@ -37,5 +37,10 @@ add('Practice Spanish 15 minutes', { area_id: personal.id, gtd_list: 'doing', pr
 add('Fix leaky faucet', { area_id: home.id, gtd_list: 'inbox', tags: ['errands'] });
 const done = add('File last month\'s receipts', { area_id: personal.id, gtd_list: 'doing' });
 store.updateItem(done.id, { gtd_list: 'done', note: 'Filed with the December expenses.' });
+// A finished project, so the Projects view's done section has something in it.
+const garage = store.createProject({ name: 'Garage cleanout', note: 'Demo project' });
+const shelves = add('Put up garage shelves', { area_id: home.id, gtd_list: 'doing', project_id: garage.id });
+store.updateItem(shelves.id, { gtd_list: 'done' });
+store.updateProject(garage.id, { status: 'done' });
 
-console.log('Seeded demo data: 3 areas, 2 projects, 9 items.');
+console.log('Seeded demo data: 3 areas, 3 projects, 10 items.');

@@ -1,5 +1,5 @@
 // Every group — GTD lists, areas, projects — collapses/expands from its
-// header: groups start expanded (done projects start folded), each
+// header: groups start expanded (the done projects section starts folded), each
 // toggles independently, and the state is client-side only — nothing
 // persisted, no API call. The board opens on the GTD lists: what needs
 // doing leads, areas second.
@@ -35,7 +35,7 @@ test('group headers are toggles; collapsed groups hide their items', () => {
   assert.match(column, /aria-label="\$\{collapsed \? 'Expand' : 'Collapse'\} group:/);
   assert.match(column, /collapsed \? '▸' : '▾'/);
   assert.match(column, /\$\{esc\(title\)\} \(\$\{items\.length\}\)/);
-  assert.match(column, /onclick = \(\) => toggleGroup\(groupKey, defaultCollapsed\)/);
+  assert.match(column, /onclick = \(\) => toggleGroup\(groupKey\)/);
   // Collapsed: return before any card is appended.
   assert.ok(column.indexOf('if (collapsed) return col;') <
     column.indexOf('items.filter(visible)'));
@@ -67,12 +67,12 @@ test('areas fold too; rename (✎) stays on GTD list headers only', () => {
   }
 });
 
-test('projects split Ongoing vs Done; Done starts folded away', () => {
+test('projects split Ongoing vs Done & archived; the latter starts folded away', () => {
   for (const js of [pub('app.js'), demo('app.js')]) {
     const render = js.slice(js.indexOf('function render()'),
       js.indexOf('async function loadTimeline'));
     assert.match(render, /projectSection\('Ongoing', ongoing, 'projects:ongoing', false,/);
-    assert.match(render, /projectSection\('Done', done, 'projects:done', true\)/);
+    assert.match(render, /projectSection\('Done & archived', done, 'projects:done', true\)/);
     assert.match(render, /p\.status !== 'done' && p\.status !== 'archived'/);
     // Expanding a default-folded group is remembered for the session.
     assert.match(js, /const expandedGroups = new Set\(\);/);

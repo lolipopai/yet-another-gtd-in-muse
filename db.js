@@ -286,19 +286,58 @@ function setDate(itemId, date, note = '') {
   return updateItem(itemId, { date, note });
 }
 
+// Renumber every item 1..N in its current order. Every view sorts by
+// (sort_order, id), so nothing visibly moves; values just become distinct.
+function breakOrderTies() {
+  const upd = db.prepare('UPDATE items SET sort_order = ? WHERE id = ?');
+  db.prepare('SELECT id FROM items ORDER BY sort_order, id').all()
+    .forEach((row, i) => upd.run(i + 1, row.id));
+}
+
+// Bulk "set order" for the agent: put these items, all from one GTD list,
+// in the given order. They trade the positions they already hold, so items
+// left out stay where they are. Ordering is not a change to the commitment,
+// so unlike the one-step moveItem it writes no timeline entries.
+function setOrder(ids) {
+  if (!Array.isArray(ids) || !ids.length) throw new Error('ids are required');
+  if (new Set(ids).size !== ids.length) throw new Error('ids must be unique');
+  const get = db.prepare('SELECT * FROM items WHERE id = ?');
+  const rows = () => ids.map(id => get.get(id));
+  const items = rows();
+  if (items.some(i => !i)) throw new Error('item not found');
+  if (items.some(i => i.gtd_list !== items[0].gtd_list)) throw new Error('items must share one GTD list');
+  db.exec('BEGIN');
+  try {
+    breakOrderTies();
+    const slots = rows().map(i => i.sort_order).sort((a, b) => a - b);
+    const upd = db.prepare('UPDATE items SET sort_order = ? WHERE id = ?');
+    ids.forEach((id, i) => upd.run(slots[i], id));
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  return rows().map(itemWithTags);
+}
+
 // Swap sort_order with the neighbor above/below within the same area (scope=area)
-// or the same GTD list (scope=gtd).
+// or the same GTD list (scope=gtd). sort_order is assigned per area, so
+// neighbors in a GTD list can hold the same value; swapping equal values
+// would change nothing, so ties are broken first.
 function moveItem(id, direction, scope = 'area', note = '') {
-  const item = db.prepare('SELECT * FROM items WHERE id = ?').get(id);
+  let item = db.prepare('SELECT * FROM items WHERE id = ?').get(id);
   if (!item) throw new Error('item not found');
   const col = scope === 'gtd' ? 'gtd_list' : 'area_id';
   const key = scope === 'gtd' ? item.gtd_list : item.area_id;
   const cmp = direction === 'up' ? '<' : '>';
   const ord = direction === 'up' ? 'DESC' : 'ASC';
-  const neighbor = db.prepare(
+  let neighbor = db.prepare(
     `SELECT * FROM items WHERE ${col} IS ? AND (sort_order ${cmp} ? OR (sort_order = ? AND id ${cmp} ?))
      ORDER BY sort_order ${ord}, id ${ord} LIMIT 1`).get(key, item.sort_order, item.sort_order, item.id);
   if (!neighbor) return itemWithTags(item); // already at the edge
+  if (neighbor.sort_order === item.sort_order) {
+    breakOrderTies();
+    const get = db.prepare('SELECT * FROM items WHERE id = ?');
+    item = get.get(item.id);
+    neighbor = get.get(neighbor.id);
+  }
   db.prepare('UPDATE items SET sort_order = ? WHERE id = ?').run(neighbor.sort_order, item.id);
   db.prepare('UPDATE items SET sort_order = ? WHERE id = ?').run(item.sort_order, neighbor.id);
   logEntry(id, 'moved', `Moved ${direction} (${scope})`, note);
@@ -381,7 +420,7 @@ function setLabel(list, label) {
 }
 
 module.exports = {
-  db, GTD_LISTS, DEFAULT_LABELS, normalizeText, getState, createItem, updateItem, refreshItem, closeItemsByHeadline, moveItem,
+  db, GTD_LISTS, DEFAULT_LABELS, normalizeText, getState, createItem, updateItem, refreshItem, closeItemsByHeadline, moveItem, setOrder,
   getLabels, setLabel,
   addTag, removeTag, addNote, setDate, getTimeline,
   getHistory: getTimeline, // back-compat alias

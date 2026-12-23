@@ -16,9 +16,9 @@ input, select, textarea { font:inherit; padding:6px 8px; border:1px solid var(--
 .chip.closed { background:#e5e7eb; color:#4b5563; }
 main { display:flex; gap:14px; padding:6px 20px 30px; overflow-x:auto; align-items:flex-start; }
 .column { min-width:270px; max-width:320px; flex:1; }
-.column h2 { display:flex; align-items:center; gap:4px; font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
-.column h2 .group-toggle { display:flex; align-items:center; gap:6px; flex:1; padding:0; border:none; background:none; font:inherit; color:inherit; text-transform:inherit; letter-spacing:inherit; text-align:left; cursor:pointer; }
-.column h2 .chevron { font-size:12px; }
+.column h2, .project-section > h2 { display:flex; align-items:center; gap:4px; font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+.column h2 .group-toggle, .project-section > h2 .group-toggle { display:flex; align-items:center; gap:6px; flex:1; padding:0; border:none; background:none; font:inherit; color:inherit; text-transform:inherit; letter-spacing:inherit; text-align:left; cursor:pointer; }
+.column h2 .chevron, .project-section > h2 .chevron { font-size:12px; }
 .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:8px; cursor:pointer; }
 .card .headline { font-weight:600; font-size:14px; }
 .card.closed .headline { text-decoration: line-through; color:var(--muted); }
@@ -42,7 +42,4 @@ main { display:flex; gap:14px; padding:6px 20px 30px; overflow-x:auto; align-ite
 /* Projects view: Ongoing / Done sections stacked, columns in a row. */
 main.projects-view { flex-direction: column; }
 .project-section { width: 100%; }
-.project-section > h2 { display:flex; align-items:center; gap:4px; font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
-.project-section > h2 .group-toggle { display:flex; align-items:center; gap:6px; flex:1; padding:0; border:none; background:none; font:inherit; color:inherit; text-transform:inherit; letter-spacing:inherit; text-align:left; cursor:pointer; }
-.project-section > h2 .chevron { font-size:12px; }
 .project-columns { display:flex; gap:14px; overflow-x:auto; align-items:flex-start; }
