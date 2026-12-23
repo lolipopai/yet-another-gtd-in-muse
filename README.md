@@ -176,10 +176,10 @@ timeline open — every change and its reason in a single list.*
 ### Ask Muse buttons
 
 At the top of the board, next to the tab bar, a global **Ask Muse**
-button names the tab currently open — **Ask Muse — Areas**,
-**Ask Muse — GTD lists**, or **Ask Muse — Projects**. One tap copies a
+button names the tab currently open — **Ask Muse — GTD lists**,
+**Ask Muse — Areas**, or **Ask Muse — Projects**. One tap copies a
 ready-to-send prompt naming that tab (and the active tag filter, when
-one is set) — `About my Muse Dash — Areas tab, I want to chat:` — so
+one is set) — `About my Muse Dash — GTD lists tab, I want to chat:` — so
 you paste it into chat and finish the sentence, and the conversation
 starts with the right context. In the Muse Space build, every item's
 detail view has its own **Ask Muse** button doing the same for one
@@ -195,6 +195,37 @@ class, the unanswered email, the deadline creeping up, and keeps the board
 honest. You keep the part that should stay human — deciding what matters,
 what to drop, and what "done" means. The dashboard becomes the shared
 surface where the agent's bookkeeping and your judgment meet.
+
+## The usability bar: worry-free, or it isn't working
+
+A board that opens as a wall — dozens of items "needing you", a review
+queue demanding attention — creates pressure instead of removing it.
+The agent manages the board so the user doesn't have to:
+
+- **Needs-you stays single-digit.** Only items genuinely waiting on the
+  user's decision surface as needing them; everything else is handled,
+  deferred, or closed by the agent first.
+- **Doing is capped** to what is actually in motion. The rest moves to
+  Delayed with a wake date, instead of piling up as pretend progress.
+- **Inbox is triaged the same day** it lands; nothing sits untriaged
+  overnight.
+- **Expired and finished items are auto-closed**, with the reason on
+  their timeline — never pushed back to the user as a review queue.
+- **Date-only items live on the calendar + Sent** (handed off, remind
+  when due), not in Doing. A future check is a reminder, not work in
+  progress.
+- **Importance is auto-ordered** — due proximity, waiting-on-decision,
+  and value weights the user configures — so nobody hand-sorts the
+  board. Items the user deprioritized stay deprioritized; they don't
+  resurface in top actions.
+- **State changes land the same day**, not only at the daily refresh:
+  what got done today leaves today's view today.
+
+The acceptance test: open the board and within about ten seconds you
+can say what today needs. No finished or expired items mixed in, no
+manual sorting or cleanup owed. The UI backs this up — GTD lists lead
+(Areas second, Projects third), every group folds from its header, and
+done projects start folded away.
 
 ## Use it with Muse
 
@@ -240,12 +271,16 @@ as a Muse Space they are exposed as named actions Muse calls directly.
   Done, Archive) are stable keys; their display names are yours to change —
   click the ✎ next to a group header in the GTD view, or
   `PATCH /api/labels/:list`. Renaming touches one config row, never items.
-- **Collapsible GTD groups**: in the GTD view, tapping a group's header
-  (chevron, name, item count) hides or shows its items, so a long Done or
-  Archive list can fold away. Groups start expanded, each toggles on its
-  own, and the state is client-side only — nothing is saved.
-- **Projects**: outcomes that need multiple actions. Items link to a project;
-  the Projects view shows each project's items and status.
+- **GTD lists lead**: the board opens on the GTD view — what needs doing
+  first, Areas second, Projects third.
+- **Collapsible groups everywhere**: tapping any group's header (chevron,
+  name, item count) — GTD list, area, or project — hides or shows its
+  items, so a long board folds down to what matters. Groups start
+  expanded, each toggles on its own, and the state is client-side only —
+  nothing is saved.
+- **Projects**: outcomes that need multiple actions. Items link to a
+  project; the Projects view splits **Ongoing** from **Done**, and Done
+  starts folded away so finished work doesn't compete for attention.
 - **Tags**: multiple free-form tags per item, with one-click tag filtering.
 - **One timeline per item**: every change — created, moved, date changed,
   tags changed, project assigned, done / archived / reopened — is a

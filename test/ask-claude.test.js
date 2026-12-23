@@ -12,7 +12,7 @@ test('ask Muse button sits in the header, not the footer', () => {
   const html = pub('index.html');
   const header = html.slice(html.indexOf('<header>'), html.indexOf('</header>'));
   assert.match(header, /id="ask-Muse"/);
-  assert.match(header, /Ask Muse — Areas/);
+  assert.match(header, /Ask Muse — GTD lists/); // GTD is the default tab
   // After the tab bar, before the filters/board.
   assert.ok(header.indexOf('id="views"') < header.indexOf('id="ask-Muse"'));
   assert.ok(html.indexOf('id="ask-Muse"') < html.indexOf('id="filters"'));

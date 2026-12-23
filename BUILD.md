@@ -72,10 +72,15 @@ README breaks.
 
 Reproduce `public/` behavior:
 
-- **Three views**: Areas (grouped by life area), GTD (Inbox, Doing, Sent,
+- **Three views, GTD first**: the board opens on GTD (Inbox, Doing, Sent,
   Delayed, Done, Archive — labels renameable via the ✎ on each group
-  header), Projects. Plus a tag
-  filter.
+  header), then Areas (grouped by life area), then Projects. What needs
+  doing leads; areas second. Plus a tag filter.
+- **Every group folds**: GTD-list, area, and project headers are
+  collapse/expand toggles (chevron, name, count); state is client-side
+  only. The ✎ rename button appears on GTD list headers only.
+- **Projects split Ongoing vs Done**: two sections; Done starts folded
+  away (expandable), so finished projects don't compete for attention.
 - **Item detail sheet**: headline, detail, date (editable), area/GTD list,
   project, tags, move controls (↑/↓, Mark done / Archive / Reopen), and
   the **timeline** — newest first, each entry showing what changed and its
@@ -107,6 +112,13 @@ Instead:
    commitment, headline written the way your user would say it.
 3. If you have no sources yet, seed the generic demo data from `seed.js`
    and tell your user plainly that it is placeholder data to replace.
+4. Seed to the usability bar (README, "The usability bar"): Doing holds
+   only what is actually in motion — the rest goes to Delayed with a
+   wake date. Date-only items (a future check, a cancellation deadline)
+   go on the calendar and into Sent, not Doing. Don't seed expired or
+   already-finished commitments as open items, and don't seed a
+   "needs review" pile: triage as you seed, so needs-you starts
+   single-digit.
 
 ## 6. Set up the daily refresh
 
@@ -121,6 +133,17 @@ Schedule a daily job (early morning, user's timezone) that:
 5. Writes a timeline entry **only when an item actually changed** — at
    most one "refreshed" entry per changed item per run. Silence means
    nothing changed; keep the audit trail meaningful.
+6. **Auto-closes expired/finished items** (reason on the timeline)
+   instead of carrying them forward or queueing them for user review.
+7. **Triages Inbox the same day** and keeps Doing capped to what's in
+   motion — overflow moves to Delayed with a wake date; date-only items
+   move to calendar + Sent.
+8. **Orders by importance** — due proximity, waiting-on-decision, and
+   the user's configured value weights — and keeps user-deprioritized
+   items out of top actions. The user never hand-sorts.
+9. Is the backstop, not the only update: when state changes during the
+   day (something got done, a decision landed), update the board then,
+   not at tomorrow's refresh.
 
 ## 7. Verify before you report done
 
@@ -135,6 +158,12 @@ Schedule a daily job (early morning, user's timezone) that:
   that item.
 - Run the refresh once manually → no duplicates, no placement loss, no
   timeline entries for unchanged items.
+- Open the board fresh → GTD lists lead (tab order GTD, Areas,
+  Projects); area and project headers fold/unfold; Projects shows
+  Ongoing vs Done with Done folded; ✎ appears on GTD headers only.
+- Read the board cold → within ~10 seconds you can say what today
+  needs; needs-you is single-digit; no finished/expired items are
+  mixed into open views; nothing waits on manual sorting or cleanup.
 
 Then tell your user, in one short message: the board is live, how to steer
 it ("just tell me what changed"), and that the daily refresh is on.
