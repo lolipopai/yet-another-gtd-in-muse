@@ -103,6 +103,8 @@ actions API, and the data model live in **[METHOD.md](METHOD.md)**.
   worry-free rules, the actions API, features, self-hosting quick
   start, and the data model.
 - **[BUILD.md](BUILD.md)** — the build spec your Muse follows.
+- **[BUILD-GROK.md](BUILD-GROK.md)** — what changes if you build it with
+  Grok Bot on Grok Build instead.
 
 ## License
 
