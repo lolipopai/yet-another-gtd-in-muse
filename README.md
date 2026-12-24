@@ -20,7 +20,9 @@ judgment: what matters, what to drop, what "done" means.
 
 *One message in chat — the board updates everywhere it needs to, and
 the change lands on the item timeline with its reason attached. That
-loop is the product; the board is where you watch it happen.*
+loop is the product; the board is where you watch it happen. (Staged on
+the real board with demo data; the chat bubble and green highlight are
+added.)*
 
 ## Why it works
 
@@ -51,10 +53,8 @@ loop is the product; the board is where you watch it happen.*
 
 Six lists, nothing more:
 
-**Inbox → Doing → Sent → Delayed → Done → Archive**
+**Inbox → Doing → Sent (Waiting For) → Delayed → Done → Archive**
 
-*Sent* is the list classic GTD calls Waiting For, sharpened: handed
-off, waiting on someone else, out of your attention until it is due.
 The board opens on what needs you today — finished items are closed for
 you, with the reason logged, never pushed back as a review queue. Open
 it, and within about ten seconds you can say what today needs.
@@ -89,6 +89,19 @@ is a static build of the same UI with generic demo data, stored only in
 your browser — the board without the agent loop, which is the part you
 get when you build it with Muse.
 
+## Where to run
+
+Muse is the default, and what the rest of this README describes.
+
+| Where | What it runs on | How to start |
+| --- | --- | --- |
+| **Muse** (default, reference implementation) | Node + SQLite, the code in this repo. It also runs directly on your machine with `npm start` ([quick start](METHOD.md#quick-start)), without the agent loop | Paste the line from [Use it](#use-it) into Muse; it builds your Space from [`BUILD.md`](BUILD.md) |
+| **Grok Bot + Grok Build** (tested) | Hosted Postgres, private Grok sign-in, and a Grok Bot routine for the daily morning refresh | Give Grok Bot this repo, with [`BUILD.md`](BUILD.md) + [`BUILD-GROK.md`](BUILD-GROK.md); [the prompt is ready to paste](BUILD-GROK.md#1-quickstart-one-prompt) |
+
+Other agents that can build from a spec and run scheduled tasks should be
+able to follow the same pattern, but only these two setups have been
+tested end to end.
+
 ## How it works
 
 ![The daily refresh: sources, agent re-reads, reconcile, board](docs/readme-refresh.png)
@@ -103,8 +116,7 @@ actions API, and the data model live in **[METHOD.md](METHOD.md)**.
   worry-free rules, the actions API, features, self-hosting quick
   start, and the data model.
 - **[BUILD.md](BUILD.md)** — the build spec your Muse follows.
-- **[BUILD-GROK.md](BUILD-GROK.md)** — what changes if you build it with
-  Grok Bot on Grok Build instead.
+- **[BUILD-GROK.md](BUILD-GROK.md)** — the changes to that spec for Grok.
 
 ## License
 
