@@ -45,9 +45,9 @@ added.)*
    closed. The rest — including "your placements win" — are instructions
    the agent follows. Every change lands on the item's timeline with its
    reason, so you can ask "why is this here?" and get an answer.
-5. **Explicit now, portable next.** The rules are public and the six
-   lists are yours to read and edit. The data still lives inside Muse;
-   making it readable by another vendor's agent is next.
+5. **Explicit, and yours.** The rules are public and the six lists are
+   yours to read and edit. The data lives inside Muse — that is the
+   scope of this project.
 
 ## The board
 
@@ -65,6 +65,19 @@ Worry-free, or it isn't working.
 *Items grouped by GTD list, one item timeline open — every change and
 its reason in a single list. No separate notes to reconcile against a
 separate history.*
+
+## Features
+
+| Function | What you get |
+|---|---|
+| Six GTD lists | Inbox → Doing → Sent (Waiting For) → Delayed → Done → Archive; display names renameable |
+| Daily auto refresh | Muse re-reads calendar, email, and goals, reconciles the board, logs every change with its reason |
+| Item timeline | Every change on the item itself, append-only — ask "why is this here?" and get an answer |
+| Search + tag filter | One box matches headline, detail, tags, Area, and Project; one-click tag filtering |
+| Collapsible + Add | Add an item directly on the board; drafts survive folding, duplicates are blocked |
+| Ask Muse buttons | Global per-tab and per-item buttons copy a context-ready prompt into chat |
+| Foldable groups | GTD lists, Areas, and Projects fold down; Done projects start folded away |
+| Plain-language steering | "Move that to Sent", "close the dentist item — booked" — no forms, no manual sorting |
 
 ## Installation
 
@@ -88,27 +101,9 @@ get when you build it with Muse.
 ## Usage
 
 Daily use happens in Muse chat; the board is where you watch it.
-
-**Steer in Muse chat.** Updates are plain language: "move that to Sent",
-"the dentist moved to next Thursday", "add a note that the vendor
-replied", "close the dentist item — booked", "what's actually on my
-plate this week?"
-
-**Browse and capture on the board.** The search box matches headline,
-detail, tags, Area, and Project; a tag filter is one click; and the
-collapsible `+ Add` panel is there when you want to add an item
-directly.
-
-**Ask Muse buttons.** Next to the tab bar, a global **Ask Muse** button
-names the open tab — **Ask Muse — GTD lists**, **Ask Muse — Areas**, or
-**Ask Muse — Projects** — and copies a context-ready prompt, including
-any active tag filter. In the Muse Space build, each item's detail view
-has its own **Ask Muse** button for one entry. Paste into Muse chat and
-finish the sentence.
-
-**Hands-off daily refresh.** Once a day Muse re-reads your calendar,
-email, and goals, reconciles changes with reasons logged, and leaves
-your placements and closed items untouched.
+Steer in plain language: "move that to Sent", "the dentist moved to
+next Thursday", "add a note that the vendor replied", "close the
+dentist item — booked", "what's actually on my plate this week?"
 
 ## Where to run
 
