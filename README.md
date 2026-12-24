@@ -47,7 +47,7 @@ Want to click around first? [Live board preview](https://lolipopai.github.io/yet
 | 🖱️ **In the Space** | Operate the board directly: move, check off, search, + Add, open an item timeline |
 | 💬 **Ask Muse button** | Tap it, paste into chat, finish the sentence — the prompt already names the exact item and its state |
 | 🗣️ **Just say it in chat** | "Close the dentist item — booked." Muse finds the item by name and asks if it is ambiguous; fastest when the name is unique |
-| 🔄 **Background refresh** | Once a day Muse reconciles calendar, email, and goals against the board, logging every change with its reason |
+| 🔄 **Background refresh** | Install sets up a daily scheduled job in Muse that reconciles calendar, email, and goals against the board, logging every change with its reason; the Space itself just stores and shows the board |
 
 ## The board 📋
 
