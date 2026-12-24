@@ -28,6 +28,10 @@ async function boot(dir, fetchState, onRequest = () => {}) {
     const el = window.document.getElementById(id);
     el.addEventListener = function (...args) { addListeners++; return bind.apply(this, args); };
   }
+  // Capture timers instead of scheduling them: the 30s refetch poll
+  // is driven by hand in its test, and no timer keeps Node alive.
+  const intervals = [];
+  window.setInterval = (fn, ms) => { intervals.push({ fn, ms }); return { unref() {} }; };
   // Expose the store/render hooks the tests drive directly, and count renders.
   window.eval(`${read(dir, 'app.js')}\n;let renders = 0;
     const realRender = render;
@@ -37,7 +41,7 @@ async function boot(dir, fetchState, onRequest = () => {}) {
   await settle();
   const $ = sel => window.document.querySelector(sel);
   return {
-    window, $, app: window.app,
+    window, $, app: window.app, intervals,
     toggle: key => $(`[data-group="${key}"]`),
     view: name => $(`#views [data-view="${name}"]`).click(),
     // Headlines of the cards under a group's header.
@@ -535,4 +539,36 @@ test('a slow add posts once and spares a draft typed meanwhile', async () => {
     await retry;
     assert.strictEqual(input.value, '');
   }
+});
+
+test('board refetches every 30s and on focus/visibility, open timeline included', async () => {
+  const fixture = {
+    areas: [], projects: [], tags: [], labels: {},
+    counts: { open: 1, done: 0, archived: 0 },
+    items: [{
+      id: 7, headline: 'Watch me', detail: '', tags: [], date: null,
+      gtd_list: 'doing', area_id: null, project_id: null, has_notes: false,
+      sort_order: 1, created_at: '2026-12-24 00:00:00', closed_at: null,
+    }],
+  };
+  const requests = [];
+  const ui = await boot('public', fixture, url => requests.push(url));
+  assert.deepStrictEqual(ui.intervals.map(i => i.ms), [30000]);
+  // jsdom starts hidden/prerender; a board the user is looking at is not.
+  Object.defineProperty(ui.window.document, 'hidden', { value: false, configurable: true });
+
+  ui.$('.card').click(); // open the item: its history is on screen
+  await settle();
+  const refetched = async (drive) => {
+    requests.length = 0;
+    await drive();
+    await settle();
+    assert.ok(requests.includes('/api/state'), `board refetched: ${requests}`);
+    assert.ok(requests.includes('/api/items/7/timeline'),
+      `open history refetched: ${requests}`);
+  };
+  await refetched(() => ui.intervals[0].fn());
+  await refetched(() => ui.window.dispatchEvent(new ui.window.Event('focus')));
+  await refetched(() =>
+    ui.window.document.dispatchEvent(new ui.window.Event('visibilitychange')));
 });

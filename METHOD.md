@@ -122,14 +122,19 @@ The refresh follows these rules:
 - **When in doubt, Muse keeps the item open, leaves it where you put it,
   and asks.**
 - A timeline entry is written **only when an item actually changed** —
-  meaningfully: its date, area, GTD list, project, or a substantive
-  rewrite of its detail. Wording that is unchanged in substance is kept
-  verbatim rather than rewritten, and writes no entry. Every entry a
-  refresh writes carries a reason: the agent's note, or an explicit
-  "No reason supplied" marker when it gave none. The
-  refresh reuses existing wording unless the facts changed, and states
-  absolute dates ("by Dec 20") instead of relative countdowns ("in 3
-  days") that would force a rewording every day.
+  substantively: its GTD list, date, next action, area, or project.
+  Rewriting the summary in its detail is stored silently and writes no
+  entry, and wording unchanged in substance is kept verbatim rather
+  than rewritten. Every entry a refresh writes carries a reason: the
+  agent's note, or an explicit "No reason supplied" marker when it gave
+  none. The refresh reuses existing wording unless the facts changed,
+  and states absolute dates ("by Dec 20") instead of relative
+  countdowns ("in 3 days") that would force a rewording every day.
+- **Dates never flap.** A refresh date is copied only from an explicit
+  calendar event or tracked commitment — never inferred. When a run
+  finds no explicit date it carries the existing one: an empty refresh
+  date never overwrites, and a date change whose note cites no source
+  keeps the old date.
 
 This is the life of an item. Solid arrows are what Muse does on its own;
 dotted arrows happen when you say so.

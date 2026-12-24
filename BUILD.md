@@ -71,7 +71,7 @@ conventions, semantics must match):
 | update project | Change name, status (`active`, `done`, `archived`), or note. A status change is logged on every item in it. `note` also replaces the project's own note, so include any old text worth keeping |
 | create area | Add a life area |
 | mark done / archive / reopen | Close or revive an item; optional `note` |
-| refresh item | How the daily refresh changes an item's fields (`POST /api/items/:id/refresh`): detail, date, area, GTD list, project, or `status: "done"`, plus `note`. Logs one entry, or none if nothing meaningful changed. Leaves closed items alone, can't change the headline, and refuses any other `status` or a Delayed item without a date |
+| refresh item | How the daily refresh changes an item's fields (`POST /api/items/:id/refresh`): detail, date, area, GTD list, project, or `status: "done"`, plus `note`. Logs one entry only for a substantive change (GTD list, date, next action, area, project); a summary rewrite of `detail` is stored silently. An empty date (`null`/`''`) never overwrites an existing date, and a date change applies only when `note` cites its explicit source (rule 5) — otherwise the old date is kept and the rest of the patch still applies. Leaves closed items alone, can't change the headline, and refuses any other `status` or a Delayed item without a date |
 | close by headline | Move finished items to Done in bulk (`POST /api/refresh/close` with `headlines` and `note`). Exact headline, one open match only; returns the items it closed |
 | get timeline | One item's entries, newest first |
 | rename list label | Change a list's display name; the key never changes |
@@ -133,6 +133,15 @@ Reproduce `public/` behavior:
   confirm once copied ("Copied — paste into chat").
   Spaces cannot open chat directly; copy-paste is the mechanism. Include a
   manual-copy fallback when the clipboard API is unavailable.
+- **Stay fresh without a reload** (issue #18): the agent and other tabs
+  change the board behind an open page, so refetch the board state —
+  and the open item's timeline/history, when a sheet is open — on a
+  **30-second poll**, and again on **window focus** and on
+  **`visibilitychange` to visible**. Skip a poll while the tab is
+  hidden or a select/date picker is mid-edit, never run two refetches
+  at once, and a failed refetch keeps the last board (no alert) until
+  the next poll. Text drafts (search, Add, drawer notes) survive a
+  refetch. `public/app.js` (`refetch()`) is the reference behavior.
 - Closed items render struck-through with a Done/Archive chip and leave
   the open views and counts.
 
@@ -172,6 +181,12 @@ Conventions the board's data relies on:
   lost to another one. When you park or hand off an item that has a due
   date, write `Due YYYY-MM-DD` in its detail in the same call. Set `date`
   early enough to still act, never after the due date.
+- **Dates are copied, never inferred**: a `date` comes only from an
+  explicit calendar event or tracked commitment that states that day.
+  Never derive one from a detail mention, a relative phrase ("next
+  week"), an email's send date, or today-plus-a-guess. When no explicit
+  date exists, carry the item's existing date — omit `date` from the
+  refresh call, never send `null`/`''` to clear it (rule 5).
 - **`needs-you` tag**: the item is waiting on the user's decision. Add it
   when that becomes true, remove it once they decide (each logs its own
   entry); the tag filter is the "needs you" view.
@@ -248,10 +263,25 @@ flowchart TD
    only other entries are the `moved` ones that **set order** logs (rule 8).
    - Never log that you checked, asked, or found nothing.
    - Keep existing wording unless the facts changed. Write absolute dates.
-   - A substantive detail rewrite logs one `refreshed` entry like any
-     other meaningful change. Before replacing detail, carry over every
-     fact still true. Always pass the reason as the `note`; a refresh
-     entry written without one is marked "No reason supplied".
+   - A timeline entry is for a substantive change only: GTD list, date,
+     next action, area, or project. Rewriting the summary in `detail`
+     is stored silently and logs nothing — so don't re-summarize an item
+     just to leave a trace. Keep the next action on its own
+     `Next: …` line in `detail`; changing that line is substantive and
+     logs one `refreshed` entry. Before replacing detail, carry over
+     every fact still true. Always pass the reason as the `note`; a
+     refresh entry written without one is marked "No reason supplied".
+   - **Dates: copy explicit, carry existing, cite the source.** Set or
+     change `date` only to a day an explicit calendar event or tracked
+     commitment states — never inferred (see §5). When a run finds no
+     explicit date, carry the existing one: omit `date`, and never send
+     `null`/`''` (an empty refresh date never overwrites, by design;
+     clearing a date on purpose is a manual **set item date** with a
+     reason). Every date change must cite its source in the `note`,
+     e.g. `Source: calendar event "Dentist" on 2027-01-05` or
+     `Source: tracking item due 2027-01-05`; a date change whose note
+     cites no source is dropped and the old date kept, so an uncited
+     date in your call silently does nothing — check the result.
    - Before adding a note, check the timeline doesn't already say it.
 6. **Close what is over, and only that.** Closed items never come back on
    their own, so a passed date alone is never a reason to close:
@@ -272,10 +302,13 @@ flowchart TD
    re-triaged: ask what they want. If Doing looks overfull, suggest what
    to defer; don't move it.
    - **Wake**: when a Delayed item's date arrives, move it to Doing in one
-     **refresh item** call that also resets `date`: to the due date from
-     its `Due` line, or to null if it was only a wake date. If you can't
-     tell which it was, keep the date. This carries out the placement
-     rather than overriding it.
+     **refresh item** call that also resets `date` to the due date from
+     its `Due` line, citing it in the `note`
+     (`Source: Due line in detail; wake date arrived`). If it was only a
+     wake date, do not send an empty refresh date (it never clears):
+     move it first, then clear the date with **set item date** and that
+     reason. If you can't tell which it was, keep the date. This carries
+     out the placement rather than overriding it.
    - **Parked after its date**: if the timeline shows the user moved it to
      Delayed *after* that date arrived, the date is stale, not a wake date.
      Don't wake it; treat it as having none.
@@ -330,7 +363,9 @@ flowchart TD
 ```
 
 A finished or moot commitment that is not on the board yet needs no item.
-If nothing suggests a wake date, use one week from today.
+If nothing suggests a wake date, do not invent one (dates are copied,
+never inferred): leave the item in Inbox — or Doing with `needs-you`
+when the action itself is clear — and ask the user for the date.
 
 ### Review: what happens to an open item
 
@@ -369,9 +404,9 @@ items this run creates follow the triage chart instead.
 | --- | --- |
 | Close: verified finished or moot | Act (rule 6) |
 | Wake a Delayed item whose date arrived | Act (rule 7) |
-| Date, on a Doing or Sent item | Act if the *source's* date moved. If the latest date entry is `date_changed` (the user's, or made for them) and the source has not moved since, keep it |
+| Date, on a Doing or Sent item | Act only if an explicit calendar/tracking date moved, citing it in the `note` (rule 5); no explicit date found → carry the existing date, never clear or infer one. If the latest date entry is `date_changed` (the user's, or made for them) and the source has not moved since, keep it |
 | Date, on a Delayed item | It is a wake date: never overwrite it with a source date. Update the `Due` line, and tell the user if the item is now due on or before its wake date |
-| Detail: new facts from a source | Act, within rule 5 |
+| Detail: new facts from a source | Act, within rule 5 — summary rewrites log nothing; a changed `Next:` line logs one entry |
 | `needs-you` tag | Act: it is yours to maintain. Don't re-add one the user removed unless there is a new question |
 | Any other move between lists, order, area, project, other tags | Suggest |
 | Project status | Suggest, and list any items still open in the project |
@@ -427,6 +462,14 @@ Not decided yet. Use the default; don't invent an answer.
   area's or project's items.
 - Tap **Ask Muse** on an item → the clipboard holds the prompt naming
   that item.
+- Refresh an item with an empty date, then with a different date but no
+  source cited in the `note` → its date is unchanged both times and no
+  entry is written; repeat citing `Source: calendar …` → the date moves
+  with one `refreshed` entry. Rewrite only its summary → detail updates,
+  no entry; change its `Next:` line → one entry.
+- Leave the board open while another tab (or the agent) changes an item
+  → within 30 seconds, and immediately on refocusing the tab, the board
+  and any open item's timeline show the change without a reload.
 - Run the refresh once manually → no duplicates, no placement loss (items
   already outside Inbox keep their list and relative order, except
   Delayed items whose wake date arrived), no timeline entries for

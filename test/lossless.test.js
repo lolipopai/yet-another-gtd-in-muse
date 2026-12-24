@@ -58,22 +58,36 @@ test('refresh rejects a status it does not support instead of ignoring it', () =
 test('refresh never leaves a Delayed item without a wake date', () => {
   const { id } = store.createItem({ headline: 'Later' });
   assert.throws(() => store.refreshItem(id, { gtd_list: 'delayed' }), /wake date/);
-  store.refreshItem(id, { gtd_list: 'delayed', date: '2027-03-01' });
-  assert.throws(() => store.refreshItem(id, { date: null }), /wake date/);
+  // An uncited date does not count as a wake date either.
+  assert.throws(
+    () => store.refreshItem(id, { gtd_list: 'delayed', date: '2027-03-01' }), /wake date/);
+  store.refreshItem(id, {
+    gtd_list: 'delayed', date: '2027-03-01', note: 'Source: tracking wake date',
+  });
+  // An empty refresh date never clears the wake date (and so cannot
+  // strand the item): it is ignored, date and timeline untouched.
+  const dated = store.getTimeline(id).length;
+  store.refreshItem(id, { date: null });
   assert.strictEqual(item(id).date, '2027-03-01');
+  assert.strictEqual(item(id).gtd_list, 'delayed');
+  assert.strictEqual(store.getTimeline(id).length, dated);
 
   // Users may park without a date; refresh leaves that alone.
   const parked = store.createItem({ headline: 'Someday', gtd_list: 'delayed' });
   const before = store.getTimeline(parked.id).length;
   store.refreshItem(parked.id, { detail: 'More context' });
   assert.strictEqual(item(parked.id).gtd_list, 'delayed');
-  assert.strictEqual(store.getTimeline(parked.id).length, before + 1); // detail rewrite is logged
+  assert.strictEqual(item(parked.id).detail, 'More context');
+  assert.strictEqual(store.getTimeline(parked.id).length, before); // summary rewrite is silent
 });
 
 test('waking restores the due date in one entry, and re-running is silent', () => {
   const { id } = store.createItem({ headline: 'Renew passport', detail: 'Due 2027-04-30', gtd_list: 'delayed', date: '2027-03-01' });
   const before = store.getTimeline(id).length;
-  const wake = { gtd_list: 'doing', date: '2027-04-30', note: 'Wake date arrived' };
+  const wake = {
+    gtd_list: 'doing', date: '2027-04-30',
+    note: 'Source: Due line in detail; wake date arrived',
+  };
   store.refreshItem(id, wake);
   store.refreshItem(id, wake);
   assert.strictEqual(store.getTimeline(id).length, before + 1);
