@@ -172,8 +172,9 @@ function createItem({ headline, detail = '', area_id = null, gtd_list = 'inbox',
   // Board-wide maximum, so a new item lands last in every view.
   const max = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM items').get().m;
   const info = db.prepare(
-    `INSERT INTO items (headline, detail, area_id, gtd_list, project_id, date, sort_order)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`).run(headline.trim(), detail, area_id, gtd_list, project_id, date, max + 1);
+    `INSERT INTO items (headline, detail, area_id, gtd_list, project_id, date, sort_order, closed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(headline.trim(), detail, area_id, gtd_list, project_id, date, max + 1,
+    CLOSED.has(gtd_list) ? new Date().toISOString() : null);
   logEntry(info.lastInsertRowid, 'created', `Created in ${gtd_list}${date ? ` for ${date}` : ''}`, note);
   return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(info.lastInsertRowid));
 }

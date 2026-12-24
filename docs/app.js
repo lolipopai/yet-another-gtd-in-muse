@@ -133,7 +133,8 @@ function createItem({ headline, detail = '', area_id = null, gtd_list = 'inbox',
   const max = db.items.reduce((m, i) => Math.max(m, i.sort_order), 0);
   const item = {
     id: ++db.seq.item, headline: headline.trim(), detail, area_id, gtd_list, project_id, date,
-    sort_order: max + 1, created_at: nowSql(), updated_at: nowSql(), closed_at: null,
+    sort_order: max + 1, created_at: nowSql(), updated_at: nowSql(),
+    closed_at: CLOSED.has(gtd_list) ? new Date().toISOString() : null,
   };
   db.items.push(item);
   logEntry(item.id, 'created', `Created in ${gtd_list}${date ? ` for ${date}` : ''}`, note);

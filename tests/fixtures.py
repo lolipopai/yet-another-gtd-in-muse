@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Synthetic fixtures (invented data only) for the migration script tests."""
-import json, os, sqlite3, sys
+import os, sqlite3
 
-SCHEMA = next(os.path.join(d, "schema.sql") for d in (os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."),
-                                   os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "muse-src"))
-     if os.path.exists(os.path.join(d, "schema.sql")))
+SCHEMA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "schema.sql")
 
 
 def build_muse_db(path, areas, projects, items, wal=True):

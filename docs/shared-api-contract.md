@@ -55,16 +55,16 @@ Without a valid key, `/api/state` may answer HTTP 200 with the HTML sign-in page
 | --- | --- | --- |
 | `areas.id` / `name` / `sort_order` | `areas` | map by trimmed, case-folded name (punctuation and emoji are significant); create if missing |
 | `projects.id` / `name` / `status` / `note` | `projects` | map by trimmed, case-folded name; create if missing, carrying `note`; status or note difference → reported for review |
-| `items.headline` | `items.headline` | match key (exact → normalized → fuzzy ≥ 0.88 flagged for review); never match on an empty normalized value; duplicate headlines are grouped and paired open-with-open / closed-with-closed, leftovers → review |
-| `items.detail` | `items.detail` | fill if target empty; if Muse text extends the target on whole lines, extend; otherwise conflict |
-| `items.area_id` | `items.area_id` | via area name map; unresolved or ambiguous → review, never written as null |
-| `items.project_id` | `items.project_id` | via project name map; unresolved or ambiguous → review, never written as null |
+| `items.headline` | `items.headline` | match key after migration markers (exact → normalized → fuzzy ≥ 0.88 flagged for review); a difference in punctuation or symbols (`C#` vs `C`) → review, case or spacing only → target kept; never match on an empty normalized value; duplicate headlines are grouped and paired open-with-open / closed-with-closed, leftovers → review |
+| `items.detail` | `items.detail` | fill if target empty; if Muse text extends the target on whole lines, extend; both only if the target timeline shows no detail edit, else review; symbols count (`temp < 5` ≠ `temp > 5`); otherwise conflict |
+| `items.area_id` | `items.area_id` | via area name map; unresolved or ambiguous → review, never written as null; cleared on the target timeline → review |
+| `items.project_id` | `items.project_id` | via project name map; unresolved or ambiguous → review, never written as null; cleared on the target timeline → review |
 | `items.gtd_list` | `items.gtd_list` | legacy keys normalized; any difference on a matched item → `CONFLICT_REVIEW` |
 | `items.date` | `items.date` | fill if target has none, unless the target timeline shows the date was cleared → review; two different dates → conflict |
 | `items.sort_order` | `items.sort_order` | not migrated; shared board keeps its own order (refresh re-ranks) |
-| `items.created_at` / `closed_at` | same | recorded in the migration note of created items (the create endpoint sets its own timestamps) |
+| `items.created_at` / `closed_at` | same | recorded in the migration note of created items (the create endpoint sets its own timestamps, including `closed_at` for items created in `done`/`archive`) |
 | `tags` + `item_tags` | `items[].tags` | union; tags only on Muse are added, unless the target timeline shows that tag was removed → review |
-| `timeline` (entries with a note) | `POST /api/items/:id/notes` | Muse-only notes appended as `[migrated from Muse Dash, item N, <ts>, <entry_type>: <detail>] <note>`; provenance-only notes (`Source: …`) are not copied |
+| `timeline` (entries with a note) | `POST /api/items/:id/notes` | Muse-only notes appended as `[migrated from Muse Dash, item N, <ts>, <entry_type>: <detail>] <note>`; repeated notes are all kept (one target note accounts for at most one Muse note); provenance-only notes (`Source: …`) are not copied |
 | `timeline` (change entries) | not replayed | kept in the backup snapshot; replaying would duplicate history |
 | `config` `label:<key>` | `labels` | reported if different; not changed automatically |
 | n/a | `actor` (new) | `migration` for every write made by the migration script |
@@ -79,7 +79,7 @@ Without a valid key, `/api/state` may answer HTTP 200 with the HTML sign-in page
 | --- | --- | --- |
 | GET | `/api/state` | full board (shape above) |
 | GET | `/api/items/:id/timeline` | one item's entries, newest first |
-| POST | `/api/items` | create (`headline, detail, area_id, gtd_list, project_id, date, note`) |
+| POST | `/api/items` | create (`headline, detail, area_id, gtd_list, project_id, date, note`); sets `closed_at` when created in `done`/`archive` |
 | PATCH | `/api/items/:id` | edit / move list / area / project / close / reopen (+ `note`) |
 | POST | `/api/items/:id/refresh` | daily-refresh update |
 | POST | `/api/refresh/close` | bulk close by exact headline |
@@ -95,7 +95,7 @@ Known reference-server behavior that v2 changes: unknown items return `400` (PAT
 
 ### 3.2 Additions for multi-agent safety and Phase B
 
-All additive; existing clients keep working during Phase A.
+The request and response shapes only gain fields, and existing clients keep working during Phase A. One behavior change is not additive: some errors that are `400`, `200` or HTML today get the status codes in §3.3 (for example `404` for unknown items).
 
 #### 3.2.1 `actor` (who wrote it)
 
@@ -126,7 +126,7 @@ All additive; existing clients keep working during Phase A.
 - Same key with a different body → `422` (`code: "idempotency_key_reused"`).
 - A replay still in progress → `409` (`code: "idempotency_in_progress"`); retry later with the same key.
 - The key is checked **before** the version check, so a retry after a lost response returns the original success instead of a `409` caused by the client's own first write.
-- The migration script sends a deterministic `Idempotency-Key` on every write (derived from source id + operation), and relies on its own markers and id map until servers implement this.
+- The migration script sends a deterministic `Idempotency-Key` on every write (derived from source id + approval hash + operation + request body, so a request with a new version is a new key), and relies on its own markers and id map until servers implement this.
 
 #### 3.2.4 Timeline rules
 
@@ -140,9 +140,10 @@ All additive; existing clients keep working during Phase A.
   ```json
   { "format": "gtd-snapshot/1", "exported_at": "2026-01-16T10:00:00Z", "base_url": "https://<your-app>.example",
     "areas": [], "projects": [], "items": [], "tags": [], "item_tags": [], "timeline": [], "config": [],
-    "events": [], "counts": {"areas": 2, "projects": 1, "items": 16, "tags": 2, "item_tags": 3, "timeline": 40, "config": 1},
-    "checksum": "<sha256 of the canonical tables>" }
+    "events": [], "counts": {"areas": 0, "projects": 0, "items": 0, "tags": 0, "item_tags": 0, "timeline": 0, "config": 0},
+    "checksum": "<sha256, see below>" }
   ```
+  `checksum` is the lowercase hex SHA-256 of the UTF-8 JSON of one object holding exactly the seven tables `areas, projects, items, tags, item_tags, timeline, config`, with object keys sorted, no whitespace between tokens, non-ASCII characters unescaped, and rows in document order. `events` is not covered, so client-side snapshots use the same rule.
   `items` include `version` and `updated_by`; `timeline` includes `actor`. This is the backup before any migration, and the way to move Phase A → Phase B.
 - `POST /api/admin/import` takes the same document, keeps original ids, timestamps, actors and versions, and runs all-or-nothing.
   - Allowed on an **empty** board with an admin credential.
@@ -192,41 +193,50 @@ Endpoints that accept a request but apply nothing (e.g. `/refresh` on a closed i
 
 ## 4. Migration script (v2)
 
-`scripts/migrate_muse_to_shared.py` (Python 3 stdlib only, script version 2.0.0).
+`scripts/migrate_muse_to_shared.py` (Python 3 stdlib only, script version 2.1.0).
 
 ```bash
 # Dry run (default): read-only GETs against the target
 python3 scripts/migrate_muse_to_shared.py --source <muse.db | muse-export.json> --target-url https://<your-app>.apps.grok.bot --dry-run
 
-# Apply, only after the owner approves the dry-run report
+# Decide: repeat the dry run with the decisions, so the report shows exactly what will be written
+python3 scripts/migrate_muse_to_shared.py --source <file> --target-url https://<your-app>.apps.grok.bot --dry-run \
+    --resolve <muse_id>=<choice> ...
+
+# Apply, only after the owner approves that report; pass the same --resolve set
 python3 scripts/migrate_muse_to_shared.py --source <file> --target-url https://<your-app>.apps.grok.bot --apply \
-    --approve-report ~/.local/state/gtd-migration/dry-run-report.json [--resolve <muse_id>=<choice> ...]
+    --approve-report ~/.local/state/gtd-migration/dry-run-report.json --resolve <muse_id>=<choice> ...
 ```
 
-**Private outputs stay outside the repository.** Reports, backups and the source→target id map default to `$GTD_MIGRATION_STATE_DIR`, else `$XDG_STATE_HOME/gtd-migration`, else `~/.local/state/gtd-migration/` (created with mode 0700, files 0600). `--report`, `--backup-dir` or `--state-dir` pointing inside a git work tree are refused unless `--allow-repo-output` is given. Never commit exports, reports or backups.
+**Private outputs stay outside the repository.** Reports, backups and the source→target id map default to `$GTD_MIGRATION_STATE_DIR`, else `$XDG_STATE_HOME/gtd-migration`, else `~/.local/state/gtd-migration/` (created with mode 0700, files 0600). `--report`, `--backup-dir` or `--state-dir` pointing inside a git work tree, also through a symlink, are refused unless `--allow-repo-output` is given. Never commit exports, reports or backups.
 
-- `--source`: a `BUILD.md` SQLite `.db` (read from a consistent snapshot copy, so the original and its WAL are untouched and uncheckpointed WAL content is included; old `history`/`items.note` layouts handled), or JSON: a table dump, a `GET /api/state`-style export, or `gtd-snapshot/1`.
+- `--source`: a `BUILD.md` SQLite `.db` (read from a file copy that is checked for changes while copying; the original is never opened with SQLite, its folder is untouched and uncheckpointed WAL content is included; old `history`/`items.note` layouts handled), or JSON: a table dump, a `GET /api/state`-style export, or `gtd-snapshot/1`.
 - `--target-url` (required), `--token-env` (default `GTD_BOARD_API_KEY`), `--token-header`, `--auth-scheme`. The key is never printed or written.
+- `--source-id`: a stable id for this Muse board. By default the id is derived from the board's content, so it changes with every new export. Pass the id printed by the first dry run (or any fixed id, from the first run on) to keep migrated items linked across exports.
 - Without `--apply`, any non-GET request is refused inside the client.
 - Each Muse item is classified as:
   - `CREATE`: no target item with this headline.
-  - `SKIP_IDENTICAL`: same list, date, area, project, detail and tags, and no new Muse notes.
-  - `SKIP_TARGET_RICHER`: differences exist only where the target has more data (kept).
+  - `SKIP_IDENTICAL`: same headline, list, date, area, project, detail and tags, and no new Muse notes. Text must match exactly after trimming.
+  - `SKIP_TARGET_RICHER`: differences exist only where the target has more data, was renamed since the migration, or differs only in case or spacing (kept, and shown in the report).
   - `UPDATE_SAFE`: only additive differences (a tag, date, area, project or detail that only Muse has, or Muse-only notes), and the target timeline does not show that value being removed on purpose.
-  - `CONFLICT_REVIEW`: the list differs, both sides have different dates, areas, projects or details, the match is fuzzy only, the headline is duplicated and cannot be paired uniquely, an area/project cannot be resolved, restoring a deliberately removed date/tag, a source problem (invalid date, empty headline, duplicate id), or an unknown list key.
+  - `CONFLICT_REVIEW`: the list differs, both sides have different dates, areas, projects or details, the match is fuzzy only, the headline is duplicated and cannot be paired uniquely, an area/project cannot be resolved, text differs in punctuation or symbols, restoring a deliberately removed date/tag/area/project/detail, an item that was probably migrated from an earlier export but has another headline now, a source problem (invalid date, empty headline, duplicate id), or an unknown list key.
 - Source validation runs in the dry run: invalid dates, empty headlines, duplicate ids and dangling area/project ids are reported as `CONFLICT_REVIEW`.
 - **`--resolve MUSE_ID=CHOICE`** works for any Muse item, not only conflicts:
   - `target` or `skip`: keep the target as it is; write nothing for this item (a `CREATE` is not created).
-  - `muse`: merge Muse values into the paired target (list, and Muse's date/area/project/detail where Muse has a value; target-only values are never cleared).
-  - `both`: create a separate card from the Muse item (skipped if that card was already migrated).
+  - `muse`: merge Muse values into the paired target (list, a differing headline, and Muse's date/area/project/detail where Muse has a value; target-only values are never cleared).
+  - `both`: create a separate card from the Muse item (skipped if an earlier run already created a card for this item; a card it was only *merged* into does not count and is not touched).
   - `target:TARGET_ID` / `muse:TARGET_ID`: pick the target item among duplicates, then keep it / merge Muse values.
-  - Unknown ids, `muse` without a paired target, or choices that do not apply stop the run **before any write**.
-- **Approval binding.** The dry-run report stores `approval`: a fingerprint of the source content including uncheckpointed WAL (hash of a consistent SQLite snapshot), the target fingerprint, the options that affect the plan (`--fuzzy`, `--target-url`, `--resolve` choices given at dry-run time), the script version, and a digest of all item decisions and area/project mappings. `--apply` refuses unless the report is a v2 dry run whose `target_unchanged` is true, and the recomputed source, target, options and decisions all match.
-- **Before writing**, `--apply` saves a timestamped backup folder: the source file (+ `-wal`/`-shm`), normalized source JSON, `target-before.snapshot.json` (`gtd-snapshot/1`, verified by re-reading), the pre-apply report, and `RESTORE.txt`. Every action goes to `apply-log.txt`. The after-snapshot and post-apply report are written even if the apply fails partway.
-- **Re-runs and resume.** Every created item carries `Migrated from Muse Dash (item N; source S)` in its creation note, and a durable Muse→target id map is kept in the state dir. Before creating, the script looks for that marker; before adding notes or tags it re-reads the item. A second dry run after a clean apply shows no `CREATE`/`UPDATE_SAFE`, and a second apply writes nothing new. Lost responses and any 2xx status are handled; closed items are created directly in `done`/`archive`.
-- `actor: "migration"` is sent on every write, and `expected_version` is sent when the target returns `version`. Until the backend enforces versions, **pause other writers (UI, routines, agents) during `--apply`**.
-- `UPDATE_SAFE` items are held if the target item changed since the dry run (by `version` when available, else `updated_at`), unless the only changes are this migration's own writes.
-- When `--resolve =muse` overwrites a target detail, the previous target detail is copied into the PATCH note, and it is also in the backup snapshot.
+  - Unknown ids, `muse` without a paired target, or choices that do not apply stop the dry run without writing a report.
+- **Approval binding.** The dry-run report stores `approval`: a fingerprint of the source content including uncheckpointed WAL (hash of a consistent SQLite snapshot), the target fingerprint, the options that affect the plan (`--fuzzy`, `--target-url`, `--source-id`, and the full `--resolve` set), the script version, and a digest of all item decisions (with resolutions) and area/project mappings. `--apply` refuses unless the report is a v2 dry run whose `target_unchanged` is true, and the recomputed source, target, options and decisions all match. **A missing, extra or different `--resolve` is refused**: run the dry run again with the new set and approve that report. The order of the flags does not matter.
+- **Before writing**, `--apply` saves a timestamped backup folder: the source file (+ `-wal`/`-shm`), normalized source JSON, `target-before.snapshot.json` (`gtd-snapshot/1`, checksum recomputed after re-reading), the pre-apply report, and `RESTORE.txt`. Every action goes to `apply-log.txt`. The after-snapshot and post-apply report are written even if the apply fails partway.
+- **Re-runs and resume.** Every created item carries `Migrated from Muse Dash (item N; source S)` in its creation note, cards it merged into carry `Merged from Muse Dash (…)`, and a Muse→target id map (`created` or `merged`) is saved in the state dir after every item. Items are paired by marker first and then compared as usual, so a renamed card is neither created again nor hides later Muse changes. In a new export without `--source-id`, a marker with the same item id and creation time is used if the headline still matches, and otherwise goes to review. Before adding notes the script re-reads the timeline. A second dry run after a clean apply shows no `CREATE`/`UPDATE_SAFE`, and a second apply writes nothing new. Lost responses and any 2xx status are handled, and a project status that an interrupted run did not set is set by the next one. Closed items are created directly in `done`/`archive`; a backend that does not set `closed_at` on create is reported in the log and stats.
+- `actor: "migration"` is sent on every write, and `expected_version` is sent on every item and project change when the target returns `version`; each response's version is carried into the next write. Until the backend enforces versions, **pause other writers (UI, routines, agents) during `--apply`**.
+- An item is held if its target changed since the dry run (by `version` when available, else `updated_at`).
+- When `--resolve <id>=muse` overwrites a target detail, the previous target detail is copied into the PATCH note, and it is also in the backup snapshot.
+
+### Tests
+
+`npm ci`, then `python3 -m unittest discover -s tests` with Node >= 22.13 first on `PATH` (or named by `GTD_TEST_NODE`). The tests run the reference server and a strict version-enforcing one (`tests/strict_server.js`) on loopback with invented data. They never contact a deployed board.
 
 ## 5. Getting the real Muse Dash data (one-shot prompt for Muse)
 
@@ -253,4 +263,4 @@ python3 scripts/migrate_muse_to_shared.py --source muse-export.db \
     --target-url https://<your-app>.apps.grok.bot --dry-run
 ```
 
-The owner reviews the dry-run report in `~/.local/state/gtd-migration/dry-run-report.json` (especially every `CONFLICT_REVIEW`) before any `--apply`. After the switch, Muse Dash stops writing to its own store, which becomes a read-only archive.
+The owner reviews the dry-run report in `~/.local/state/gtd-migration/dry-run-report.json` (especially every `CONFLICT_REVIEW`), decides with `--resolve` in a second dry run, and approves that report before any `--apply`. After the switch, Muse Dash stops writing to its own store, which becomes a read-only archive.

@@ -3,16 +3,21 @@
 GTD backend (Phase A: a Grok Build board at https://<your-app>.apps.grok.bot, Phase B: any backend that
 speaks the same /api contract). See docs/shared-api-contract.md.
 
-Pure Python 3 standard library. Script version 2 (review fixes).
+Pure Python 3 standard library.
 
   Dry run (default, read-only GETs against the target):
     python3 migrate_muse_to_shared.py --source muse.db --target-url https://<your-app>.apps.grok.bot
     python3 migrate_muse_to_shared.py --source muse-export.json --target-url https://<your-app>.apps.grok.bot --dry-run
 
-  Apply (writes; only after the owner approves the dry-run report):
+  Decide: repeat the dry run with one --resolve per decision, so the approved report
+  shows exactly what will be written:
+    ... --dry-run --resolve 5=target --resolve 9=muse --resolve 7=muse:12
+
+  Apply (writes; only after the owner approves the dry-run report). The --resolve set
+  must be the same as in the approved dry run:
     python3 migrate_muse_to_shared.py --source muse.db --target-url https://<your-app>.apps.grok.bot --apply \
         --approve-report ~/.local/state/gtd-migration/dry-run-report.json \
-        [--resolve 5=target] [--resolve 9=muse] [--resolve 7=target:12]
+        --resolve 5=target --resolve 9=muse --resolve 7=muse:12
 
 Reports, backups and the source->target id map are written OUTSIDE any git
 repository by default: $GTD_MIGRATION_STATE_DIR, else $XDG_STATE_HOME/gtd-migration,
@@ -35,13 +40,14 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import time
 import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
 
-SCRIPT_VERSION = "2.0.0"
+SCRIPT_VERSION = "2.1.0"
 REPORT_FORMAT = "gtd-migration-report/2"
 SNAPSHOT_FORMAT = "gtd-snapshot/1"
 DEFAULT_TARGET = None  # no default: pass --target-url https://<your-app>.apps.grok.bot
@@ -59,8 +65,12 @@ RESOLVE_CHOICES = ("target", "muse", "both", "skip")
 NOTE_PREFIX_RE = re.compile(
     r"^\[migrated from Muse Dash, item (?P<mid>[^,\]]+), (?P<ts>[^,\]]*)(?:, (?P<etype>[^\],]*))?"
     r"(?:: (?P<edetail>.*?))?\]\s*(?P<note>.*)$", re.S)
-MARKER_RE = re.compile(r"Migrated from Muse Dash \(item (?P<mid>[^;)]+); source (?P<src>[0-9a-f]{6,64})\)")
-V1_MARKER_RE = re.compile(r"Migrated from Muse Dash \(item (?P<mid>[^)]+)\)")
+# "Migrated" marks a card this script created; "Merged" marks an existing card it merged into.
+# Version 1 markers have no source, and only version 2 markers carry the creation time.
+MARKER_RE = re.compile(
+    r"^(?P<verb>Migrated|Merged) from Muse Dash \(item (?P<mid>[^;)]+)(?:; source (?P<src>[A-Za-z0-9_-]{1,64}))?\)"
+    r"(?:\. Original created_at (?P<created>.+?)(?:, closed_at .+?)?\.(?=\s|$))?")
+SOURCE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 class MigrationError(Exception):
@@ -97,9 +107,11 @@ def digest(obj):
 
 
 def normalize_text(s):
-    """Same rules as db.js normalizeText: case/whitespace/punctuation-insensitive, but
-    currency symbols, %, + and a minus sign before a number are kept. Symbols and
-    emoji are dropped, so the result can be empty (callers must never match on '')."""
+    """Loose key for FINDING candidates, never for calling two texts identical (see
+    same_text). Close to db.js normalizeText (case, whitespace and punctuation are
+    dropped; currency, %, + and a minus sign before a number are kept) with NFKC folding
+    on top. Symbols and emoji are dropped, so the result can be empty (callers must
+    never match on '')."""
     s = unicodedata.normalize("NFKC", str(s if s is not None else "")).lower()
     out = []
     for i, ch in enumerate(s):
@@ -127,6 +139,20 @@ def headline_key(s):
         return n
     raw = unicodedata.normalize("NFKC", str(s or "")).strip().casefold()
     return ("raw:" + raw) if raw else ""
+
+
+def raw_text(s):
+    return unicodedata.normalize("NFC", str(s if s is not None else "")).replace("\r\n", "\n").strip()
+
+
+def same_text(a, b):
+    return raw_text(a) == raw_text(b)
+
+
+def wording_key(s):
+    """Folds only case and spacing. Punctuation, symbols and emoji stay significant
+    ('temp < 5' != 'temp > 5', 'C#' != 'C')."""
+    return re.sub(r"\s+", " ", raw_text(s)).casefold()
 
 
 def norm_name(s):
@@ -180,10 +206,21 @@ def tags_of(item):
     return sorted(out)
 
 
+def open_private(path, mode="w"):
+    """Open for writing with file mode 0600, also when the file already existed."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)
+    return os.fdopen(fd, mode) if "b" in mode else os.fdopen(fd, mode, encoding="utf-8")
+
+
+def copy_private(src, dest):
+    with open(src, "rb") as fin, open_private(dest, "wb") as fout:
+        shutil.copyfileobj(fin, fout)
+
+
 def write_json(path, obj):
     tmp = path + ".tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
+    with open_private(tmp) as f:
         json.dump(obj, f, ensure_ascii=False, indent=2)
         f.write("\n")
     os.replace(tmp, path)
@@ -203,7 +240,7 @@ def default_state_dir():
 
 
 def inside_git_work_tree(path):
-    p = os.path.abspath(path)
+    p = os.path.realpath(path)  # a symlink into a repository counts as inside it
     while not os.path.exists(p) and os.path.dirname(p) != p:
         p = os.path.dirname(p)
     if os.path.isfile(p):
@@ -236,40 +273,40 @@ def _rows(con, table):
 
 
 def sqlite_consistent_copy(path, dest):
-    """Copy the DB (main + WAL content) into one consistent SQLite file at dest,
-    without touching the original. Tries the online backup API on a read-only
-    connection first; falls back to copying main/-wal/-shm to a temp dir."""
+    """Copy the DB (main + WAL content) into one consistent SQLite file at dest. The
+    original is only ever read as plain files, never opened with SQLite: even a read-only
+    connection can leave -wal/-shm files beside it. A copy counts only if the files did
+    not change while they were being copied."""
+    real = os.path.realpath(path)  # SQLite keeps -wal/-journal beside the real file
+    exts = ("", "-wal", "-journal")
+
+    def state():
+        return [sha256_file(real + e) if os.path.exists(real + e) else None for e in exts]
+    tmpdir = tempfile.mkdtemp(prefix="muse-source-")
     try:
-        src = sqlite3.connect(f"file:{urllib.parse.quote(os.path.abspath(path))}?mode=ro", uri=True, timeout=5)
-        try:
-            dst = sqlite3.connect(dest)
+        base = os.path.join(tmpdir, "muse.db")
+        for attempt in range(5):
+            if attempt:
+                time.sleep(0.2)
             try:
-                src.backup(dst)
-            finally:
-                dst.close()
-        finally:
-            src.close()
-        return "backup-api"
-    except sqlite3.Error:
-        tmpdir = tempfile.mkdtemp(prefix="muse-source-")
-        try:
-            base = os.path.join(tmpdir, "muse.db")
-            shutil.copy2(path, base)
-            for ext in ("-wal", "-shm"):
-                if os.path.exists(path + ext):
-                    shutil.copy2(path + ext, base + ext)
-            con = sqlite3.connect(base)
-            try:
-                dst = sqlite3.connect(dest)
-                try:
-                    con.backup(dst)
-                finally:
-                    dst.close()
-            finally:
-                con.close()
-        finally:
-            shutil.rmtree(tmpdir, ignore_errors=True)
-        return "copy+backup"
+                before = state()
+                for e in exts:
+                    if os.path.exists(base + e):
+                        os.remove(base + e)
+                    if os.path.exists(real + e):
+                        shutil.copyfile(real + e, base + e)
+                stable = state() == before
+            except FileNotFoundError:  # a -wal/-journal file vanished: a writer is active
+                stable = False
+            if stable:
+                break
+        else:
+            raise MigrationError(f"{path} keeps changing while it is read; stop its writers and try again")
+        with contextlib.closing(sqlite3.connect(base)) as con, contextlib.closing(sqlite3.connect(dest)) as dst:
+            con.backup(dst)
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+    return "stable-copy"
 
 
 def source_fingerprint(path):
@@ -410,7 +447,7 @@ def load_json_source(path):
     return model
 
 
-def load_source(path):
+def load_source(path, source_id=None):
     if not os.path.exists(path):
         raise MigrationError(f"source not found: {path}")
     with open(path, "rb") as f:
@@ -426,7 +463,7 @@ def load_source(path):
     model["source_fingerprint"] = source_fingerprint(path)
     model["source_sha256"] = model["source_fingerprint"]["sha256"]
     model["source_validation"] = validate_source(model)
-    model["source_id"] = compute_source_id(model)
+    model["source_id"] = source_id or compute_source_id(model)
     return model
 
 
@@ -485,7 +522,8 @@ def validate_source(m):
 
 def compute_source_id(m):
     """Short deterministic id of this Muse board's content, embedded in migration
-    markers so items migrated from two different exports are not confused."""
+    markers so items migrated from two different boards are not confused. It changes when
+    the Muse board changes; pass --source-id to keep one id across exports."""
     basis = {"items": sorted([[str(i["id"]), i["headline"], i.get("created_at") or ""] for i in m["items"]], key=str),
              "areas": sorted(norm_name(a["name"]) for a in m["areas"]),
              "projects": sorted(norm_name(p["name"]) for p in m["projects"])}
@@ -586,6 +624,14 @@ def snapshot_fingerprint(snap):
     return sha256_bytes(blob.encode())
 
 
+SNAPSHOT_TABLES = ("areas", "projects", "items", "tags", "item_tags", "timeline", "config")
+
+
+def snapshot_checksum(doc):
+    """SHA-256 of the canonical JSON of the seven tables (contract 3.2.5)."""
+    return digest({t: doc.get(t) for t in SNAPSHOT_TABLES})
+
+
 def to_snapshot_v1(snap):
     """Convert {state, timelines} into the restorable gtd-snapshot/1 document (contract §3.2)."""
     s = snap["state"]
@@ -609,7 +655,7 @@ def to_snapshot_v1(snap):
                     "items carry version/updated_by when the backend returns them.",
             **tables,
             "counts": {k: len(v) for k, v in tables.items()},
-            "checksum": digest(tables)}
+            "checksum": snapshot_checksum(tables)}
 
 
 RESTORE_README = """Restore notes (gtd-snapshot/1)
@@ -656,6 +702,51 @@ def target_view(snap):
             "timelines": snap.get("timelines", {})}
 
 
+def migration_markers(tgt):
+    """Every marker this script left on the target, one dict per marked timeline note."""
+    out = []
+    for t in tgt["items"]:
+        for e in tgt["timelines"].get(str(t["id"]), []) or []:
+            m = MARKER_RE.match((e.get("note") or "").strip())
+            if m:
+                created = m.group("created")
+                out.append({"target_id": t["id"], "how": "created" if m.group("verb") == "Migrated" else "merged",
+                            "muse_id": m.group("mid").strip(), "source_id": m.group("src"),
+                            "created_at": canon_ts(created) if created and created != "unknown" else None})
+    return out
+
+
+def link_index(src, tgt, prior_map=None):
+    """Earlier migrations of each Muse item: {muse_id: {created, merged, weak, weak_created}},
+    each a set of target ids. created/merged carry this source's marker. weak links are
+    only good enough to ask the owner: a marker from another export with the same item id
+    and creation time, a version 1 marker, or an entry in the local id map."""
+    by_mid = {}
+    for mk in migration_markers(tgt):
+        by_mid.setdefault(mk["muse_id"], []).append(mk)
+    on_target = {t["id"] for t in tgt["items"]}
+    out = {}
+    for s in src["items"]:
+        mid, created_at = str(s["id"]), canon_ts(s.get("created_at"))
+        ln = {"created": set(), "merged": set(), "weak": set(), "weak_created": set()}
+        for mk in by_mid.get(mid, []):
+            both_known = bool(mk["created_at"] and created_at)
+            same_time = both_known and mk["created_at"] == created_at
+            own = mk["source_id"] == src.get("source_id")
+            if own and (same_time or not both_known):
+                ln[mk["how"]].add(mk["target_id"])
+            elif own or same_time or (mk["source_id"] is None and not both_known):
+                ln["weak"].add(mk["target_id"])
+                if mk["how"] == "created" and same_time:
+                    ln["weak_created"].add(mk["target_id"])
+        known = (prior_map or {}).get(mid)
+        if known and known["target_id"] in on_target:
+            ln["weak"].add(known["target_id"])
+        ln["weak"] -= ln["created"] | ln["merged"]
+        out[mid] = ln
+    return out
+
+
 def target_supports_v2(tgt):
     return any("version" in i or "updated_by" in i for i in tgt["items"])
 
@@ -665,13 +756,15 @@ def _status_class(it):
     return "closed" if it["gtd_list"] in CLOSED else "open"
 
 
-def match_items(src_items, tgt_items, fuzzy=0.88, forced=None):
+def match_items(src_items, tgt_items, fuzzy=0.88, forced=None, links=None):
     """Pair Muse items with target items.
 
     Returns (matches {src_id: (tgt_item, how)}, review {src_id: {"candidates": [...], "reason": str}}).
     Duplicate headlines are grouped on both sides: candidates pair open-with-open and
     closed-with-closed first; anything left over goes to review instead of CREATE.
     forced maps str(src_id) -> target id chosen by --resolve ID=...:TARGET_ID.
+    links is link_index(): an item migrated earlier is paired by its marker before any
+    headline is compared, so a rename on either side does not lose it.
     """
     matches, review = {}, {}
     used = set()
@@ -691,6 +784,40 @@ def match_items(src_items, tgt_items, fuzzy=0.88, forced=None):
                 used.add(t["id"])
             continue
         pending.append(s)
+
+    by_marker, pending = pending, []
+    for s in by_marker:
+        ln = (links or {}).get(str(s["id"])) or {}
+        own = ln.get("created") or ln.get("merged") or set()  # its own card wins over a merged one
+        ids = sorted(own - used)
+        if len(ids) > 1:
+            ids = [i for i in ids if headline_key(tgt_by_id[i].get("headline")) == headline_key(s["headline"])] or ids
+        if len(ids) == 1:
+            matches[s["id"]] = (tgt_by_id[ids[0]], "migration marker")
+            used.add(ids[0])
+        elif ids:
+            review[s["id"]] = {"candidates": ids, "reason": "several target items carry this item's migration marker"}
+            used.update(ids)
+        else:
+            pending.append(s)
+    by_marker, pending = pending, []
+    for s in by_marker:
+        ids = sorted(((links or {}).get(str(s["id"])) or {}).get("weak", set()) - used)
+        key = headline_key(s["headline"])
+        same = [i for i in ids if key and headline_key(tgt_by_id[i].get("headline")) == key]
+        if len(same) == 1:
+            matches[s["id"]] = (tgt_by_id[same[0]], "earlier migration, same headline")
+            used.add(same[0])
+        elif ids and not same:
+            twins = [t["id"] for t in tgt_items if key and t["id"] not in used and headline_key(t.get("headline")) == key]
+            review[s["id"]] = {"candidates": ids + twins,
+                               "reason": f"probably migrated earlier as target #{', #'.join(map(str, ids))} (same Muse item "
+                                         "id), but the headline differs now; pick it with --resolve ID=target:TARGET_ID "
+                                         "or ID=muse:TARGET_ID, or ID=both for a new card. --source-id keeps items "
+                                         "linked across exports"}
+            used.update(ids)
+        else:
+            pending.append(s)
 
     def group_pass(keyfn_s, keyfn_t, label):
         nonlocal pending
@@ -715,7 +842,7 @@ def match_items(src_items, tgt_items, fuzzy=0.88, forced=None):
             if not tt:
                 for s in ss:
                     review[s["id"]] = {"candidates": [t["id"] for t in tt_all],
-                                       "reason": "every target item with this headline is already paired with another Muse item"}
+                                       "reason": "every target item with this headline (ignoring punctuation) is already paired with another Muse item"}
                 continue
             if len(ss) == 1 and len(tt) == 1:
                 matches[ss[0]["id"]] = (tt[0], label)
@@ -777,10 +904,8 @@ def field_diff(s, t):
     diffs = {}
     for f in COMPARE_FIELDS:
         a, b = s.get(f), t.get(f)
-        if f == "detail":
-            same = normalize_text(a) == normalize_text(b)
-        elif f == "headline":
-            same = headline_key(a) == headline_key(b)
+        if f in ("detail", "headline"):
+            same = same_text(a, b)
         elif f in ("area", "project"):
             same = norm_name(a) == norm_name(b)
         else:
@@ -791,7 +916,7 @@ def field_diff(s, t):
 
 
 def _lines(s):
-    return [normalize_text(x) for x in str(s or "").splitlines() if normalize_text(x)]
+    return [k for k in map(wording_key, str(s or "").splitlines()) if k]
 
 
 def _contains_lines(hay, needle):
@@ -802,14 +927,15 @@ def _contains_lines(hay, needle):
 
 def detail_relation(a, b):
     """Compare details. Containment counts only on whole lines, so 'pay $50' is not
-    treated as contained in 'do not pay $500'."""
-    na, nb = normalize_text(a), normalize_text(b)
-    if na == nb:
+    treated as contained in 'do not pay $500', and symbols are significant."""
+    if same_text(a, b):
         return "same"
-    if not na:
+    if not raw_text(a):
         return "muse_empty"
-    if not nb:
+    if not raw_text(b):
         return "target_empty"
+    if wording_key(a) == wording_key(b):
+        return "wording"
     la, lb = _lines(a), _lines(b)
     if _contains_lines(lb, la):
         return "muse_subset"
@@ -842,53 +968,35 @@ def migrated_note_text(n, muse_id):
     return f"{head} {n['note']}"
 
 
-def target_note_index(entries):
-    """Notes already on the target: normalized full texts, and migrated keys
-    (muse item id, original ts, normalized original note) parsed from our prefix."""
-    texts, mig = set(), set()
-    for e in entries or []:
-        n = (e.get("note") or "").strip()
-        if not n:
-            continue
-        texts.add(normalize_text(n))
-        m = NOTE_PREFIX_RE.match(n)
-        if m:
-            texts.add(normalize_text(m.group("note")))
-            mig.add((m.group("mid").strip(), canon_ts(m.group("ts")) or m.group("ts").strip(),
-                     normalize_text(m.group("note"))))
-    return texts, mig
-
-
 def muse_only_notes(muse_notes, target_entries, muse_id):
-    texts, mig = target_note_index(target_entries)
-    out = []
-    for n in muse_notes:
-        key = (str(muse_id), canon_ts(n.get("created_at")) or str(n.get("created_at") or "").strip(),
-               normalize_text(n["note"]))
-        if key in mig:
-            continue
-        if normalize_text(n["note"]) in texts:
-            continue
-        if normalize_text(migrated_note_text(n, muse_id)) in texts:
-            continue
-        out.append(n)
-    return out
+    """Muse notes that are not on the target yet. Each target note accounts for at most one
+    Muse note, so repeated notes survive. A note with our prefix matches only the exact
+    entry it was copied from; a native target note matches on its exact text."""
+    left = []
+    for e in target_entries or []:
+        text = raw_text(e.get("note"))
+        if text:
+            left.append((text, canon_ts(e.get("created_at")), NOTE_PREFIX_RE.match(text)))
 
-
-def migration_markers(tgt):
-    """Find items previously created by this script: {(source_id or None, muse_id): [target ids]}."""
-    found = {}
-    for t in tgt["items"]:
-        for e in tgt["timelines"].get(str(t["id"]), []) or []:
-            txt = (e.get("note") or "") + " " + (e.get("detail") or "")
-            m = MARKER_RE.search(txt)
-            if m:
-                found.setdefault((m.group("src"), m.group("mid").strip()), set()).add(t["id"])
-                continue
-            m = V1_MARKER_RE.search(txt)
-            if m:
-                found.setdefault((None, m.group("mid").strip()), set()).add(t["id"])
-    return found
+    def v1_copy(n, text, ts, m):
+        return (m is not None and m.group("etype") is None and m.group("mid").strip() == str(muse_id)
+                and canon_ts(m.group("ts").strip()) == canon_ts(n.get("created_at"))
+                and same_text(m.group("note"), n["note"]))
+    rules = (lambda n, text, ts, m: text == raw_text(migrated_note_text(n, muse_id)),
+             v1_copy,
+             lambda n, text, ts, m: text == raw_text(n["note"]) and ts == canon_ts(n.get("created_at")),
+             lambda n, text, ts, m: text == raw_text(n["note"]))
+    todo = list(muse_notes)
+    for rule in rules:  # the most specific matches claim their target note first
+        missing = []
+        for n in todo:
+            hit = next((i for i, x in enumerate(left) if rule(n, *x)), None)
+            if hit is None:
+                missing.append(n)
+            else:
+                del left[hit]
+        todo = missing
+    return todo
 
 
 def target_removed_date(entries):
@@ -896,6 +1004,24 @@ def target_removed_date(entries):
         if e.get("entry_type") == "date_changed" and re.search(r"->\s*none\s*$", e.get("detail") or ""):
             return True
     return False
+
+
+def target_cleared(entries, kind):
+    """The timeline shows this area/project being cleared (kind is 'Area' or 'Project')."""
+    pat = re.compile(rf"(?:^{kind}: .*->\s*none\s*$)|"
+                     + (r"moved to area none(?:;|$)" if kind == "Area" else r"\bproject [^;]*-> none(?:;|$)"))
+    return any(pat.search(e.get("detail") or "") for e in entries or [])
+
+
+def target_edited_detail(entries):
+    """The detail was edited on the target by someone other than this migration."""
+    return any(e.get("entry_type") == "edited" and (e.get("detail") or "").startswith("Detail updated")
+               and not MARKER_RE.match((e.get("note") or "").strip()) for e in entries or [])
+
+
+def target_renamed_from(entries, headline):
+    """The target was renamed away from exactly this headline."""
+    return any((e.get("detail") or "").startswith(f'Headline: "{headline}" -> ') for e in entries or [])
 
 
 def target_removed_tags(entries):
@@ -909,7 +1035,7 @@ def target_removed_tags(entries):
     return out
 
 
-def map_named(src_list, tgt_list, kind, referenced):
+def map_named(src_list, tgt_list, kind, referenced, pending_status=None):
     tgt_by = {}
     for t in tgt_list:
         tgt_by.setdefault(norm_name(t["name"]), []).append(t)
@@ -924,7 +1050,12 @@ def map_named(src_list, tgt_list, kind, referenced):
                 row["muse_note"], row["target_note"] = s.get("note") or "", c[0].get("note") or ""
                 if (s.get("status") or "active") != (c[0].get("status") or "active"):
                     row["status_note"] = "project status differs; review"
-                if row["muse_note"] and normalize_text(row["muse_note"]) != normalize_text(row["target_note"]):
+                    # A run that created this project stopped before it could set its status.
+                    if (pending_status or {}).get(norm_name(s["name"])) == s.get("status") \
+                            and c[0].get("status") == "active":
+                        row.update(action="MAP_SET_STATUS", status_note="an earlier run created this project but did "
+                                                                        "not get to set its status; this run will")
+                if row["muse_note"] and not same_text(row["muse_note"], row["target_note"]):
                     row["note_note"] = "project note differs; not changed automatically"
         elif len(c) > 1:
             row.update(action="AMBIGUOUS", target_ids=[x["id"] for x in c])
@@ -940,7 +1071,7 @@ def map_named(src_list, tgt_list, kind, referenced):
 
 
 # ----------------------------------------------------------------- reconcile
-def build_name_maps(src, tgt):
+def build_name_maps(src, tgt, pending_status=None):
     ref_area, ref_proj = {}, {}
     for s in src["items"]:
         if s.get("area"):
@@ -948,7 +1079,7 @@ def build_name_maps(src, tgt):
         if s.get("project"):
             ref_proj[norm_name(s["project"])] = ref_proj.get(norm_name(s["project"]), 0) + 1
     areas, areas_target_only = map_named(src["areas"], tgt["areas"], "area", ref_area)
-    projects, projects_target_only = map_named(src["projects"], tgt["projects"], "project", ref_proj)
+    projects, projects_target_only = map_named(src["projects"], tgt["projects"], "project", ref_proj, pending_status)
     known_areas = {norm_name(a["name"]) for a in src["areas"]}
     known_projects = {norm_name(p["name"]) for p in src["projects"]}
     for s in src["items"]:  # names referenced by items but missing from the areas/projects tables
@@ -965,10 +1096,10 @@ def build_name_maps(src, tgt):
     return areas, areas_target_only, projects, projects_target_only
 
 
-def reconcile(src, tgt, fuzzy=0.88, forced=None, name_maps=None):
+def reconcile(src, tgt, fuzzy=0.88, forced=None, name_maps=None, prior_map=None):
     s_items, t_items = src["items"], tgt["items"]
-    matches, review = match_items(s_items, t_items, fuzzy, forced)
-    markers = migration_markers(tgt)
+    links = link_index(src, tgt, prior_map)
+    matches, review = match_items(s_items, t_items, fuzzy, forced, links)
     area_map = {norm_name(a["name"]): a for a in (name_maps or {}).get("areas", [])}
     proj_map = {norm_name(p["name"]): p for p in (name_maps or {}).get("projects", [])}
     validation = src.get("source_validation", {})
@@ -992,41 +1123,55 @@ def reconcile(src, tgt, fuzzy=0.88, forced=None, name_maps=None):
                     problems.append(f"{kind} '{s[kind]}' matches several target {kind}s {row['target_ids']}")
         if problems:
             rec.update(action="CONFLICT_REVIEW", reasons=["source problem: " + p for p in problems], diff={},
+                       source_problem=True,
                        source_invalid=bool(validation.get(mid)) or s["gtd_list"] not in GTD_LISTS)
             if s["id"] in matches:
-                rec["target_id"] = matches[s["id"]][0]["id"]
+                t = matches[s["id"]][0]
+                rec.update(target_id=t["id"], target_updated_at=t.get("updated_at"), target_version=t.get("version"))
             results.append(rec)
             continue
         if s["id"] in review:
             rv = review[s["id"]]
-            rec.update(action="CONFLICT_REVIEW", target_candidates=rv["candidates"], reasons=[rv["reason"]], diff={})
+            rec.update(action="CONFLICT_REVIEW", target_candidates=rv["candidates"], reasons=[rv["reason"]], diff={},
+                       own_card=bool(links[mid]["created"]))
             results.append(rec)
             continue
         if s["id"] not in matches:
-            prev = sorted(markers.get((src.get("source_id"), mid), set()) | markers.get((None, mid), set()))
-            if prev:
-                rec.update(action="SKIP_IDENTICAL", previously_migrated_to=prev, already_migrated=True,
-                           reasons=[f"already migrated earlier: target #{', #'.join(map(str, prev))} carries the "
-                                    f"migration marker for Muse item {mid} (headline changed since); not created again"],
-                           diff={})
+            taken = sorted(links[mid]["created"] | links[mid]["merged"])
+            if taken:
+                rec.update(action="CONFLICT_REVIEW", target_candidates=taken, own_card=bool(links[mid]["created"]), diff={},
+                           reasons=[f"already migrated to target #{', #'.join(map(str, taken))}, which is now paired "
+                                    "with another Muse item"])
             else:
                 rec.update(action="CREATE", reasons=["no target item with this headline"], diff={})
             results.append(rec)
             continue
         t, how = matches[s["id"]]
         t_tl = tgt["timelines"].get(str(t["id"]), [])
-        t_notes = notes_of(t_tl)
+        ln = links[mid]
         missing_notes = muse_only_notes(rec["muse_notes"], t_tl, mid)
         diffs = field_diff(s, t)
         rec.update(target_id=t["id"], match=how,
                    target={f: t.get(f) for f in ["headline", "gtd_list", "date", "area", "project", "tags",
                                                 "detail", "updated_at", "closed_at"]},
                    target_updated_at=t.get("updated_at"), target_version=t.get("version"),
-                   target_notes=t_notes, muse_only_notes=missing_notes, diff=diffs)
-        reasons, conflicts, additive, richer = [], [], [], []
+                   target_notes=notes_of(t_tl), muse_only_notes=missing_notes, diff=diffs,
+                   own_card=t["id"] in ln["created"] | ln["weak_created"], headline_conflict=False)
+        reasons, conflicts, additive, richer = ([f"paired by {how}"] if "migration" in how else []), [], [], []
         fuzzy_match = how.startswith("fuzzy")
         if fuzzy_match:
             conflicts.append(f"matched only by similar headline (target #{t['id']}: \"{t['headline']}\")")
+            rec["headline_conflict"] = True
+        elif "headline" in diffs:
+            if wording_key(s["headline"]) == wording_key(t["headline"]):
+                richer.append("headline differs only in case or spacing; target kept")
+            elif target_renamed_from(t_tl, s["headline"]):
+                richer.append(f"renamed on the target (now \"{t['headline']}\"); target kept")
+            else:
+                rec["headline_conflict"] = True
+                conflicts.append("headline differs only in punctuation or symbols, which can change its meaning"
+                                 if headline_key(s["headline"]) == headline_key(t["headline"])
+                                 else f"headline differs: Muse \"{s['headline']}\" vs target \"{t['headline']}\"")
         sl, tl_ = s["gtd_list"], t["gtd_list"]
         if sl != tl_:
             if sl in CLOSED and tl_ not in CLOSED:
@@ -1049,24 +1194,33 @@ def reconcile(src, tgt, fuzzy=0.88, forced=None, name_maps=None):
         if "detail" in diffs:
             rel = detail_relation(s["detail"], t["detail"])
             rec["detail_relation"] = rel
-            if rel == "target_empty":
+            if rel in ("target_empty", "target_subset") and target_edited_detail(t_tl):
+                conflicts.append("detail " + ("only on Muse" if rel == "target_empty" else "is longer on Muse")
+                                 + ", but the target timeline shows its detail was edited; the text may have been "
+                                   "removed on purpose")
+            elif rel == "target_empty":
                 additive.append("detail only on Muse")
             elif rel == "target_subset":
                 additive.append("Muse detail extends target detail (whole lines)")
+            elif rel == "wording":
+                richer.append("detail differs only in case or spacing; target kept")
             elif rel in ("muse_empty", "muse_subset"):
                 richer.append("target detail is richer; kept")
             elif rel == "different":
-                conflicts.append("detail text differs on both sides")
+                conflicts.append("detail differs only in punctuation or symbols, which can change its meaning"
+                                 if normalize_text(s["detail"]) == normalize_text(t["detail"])
+                                 else "detail text differs on both sides")
         for f in ("area", "project"):
             if f in diffs:
                 if s.get(f) and t.get(f):
                     conflicts.append(f"{f} differs: Muse '{s[f]}' vs target '{t[f]}'")
+                elif s.get(f) and target_cleared(t_tl, f.capitalize()):
+                    conflicts.append(f"{f} only on Muse ('{s[f]}'), but the target timeline shows its {f} was "
+                                     "cleared on purpose; review")
                 elif s.get(f):
                     additive.append(f"{f} only on Muse: '{s[f]}'")
                 else:
                     richer.append(f"{f} only on target ('{t[f]}'); kept")
-        if "headline" in diffs and not fuzzy_match:
-            reasons.append("headline wording differs only in case/punctuation; target kept")
         muse_tags, tgt_tags = set(s["tags"]), set(t["tags"])
         removed = target_removed_tags(t_tl)
         new_tags = sorted(muse_tags - tgt_tags)
@@ -1088,35 +1242,60 @@ def reconcile(src, tgt, fuzzy=0.88, forced=None, name_maps=None):
             action = "SKIP_TARGET_RICHER"
         else:
             action = "SKIP_IDENTICAL"
-            if not reasons:
-                reasons.append("same list, date, area, project, detail, tags; no new Muse notes")
+            reasons.append("same headline, list, date, area, project, detail, tags; no new Muse notes")
         rec.update(action=action, reasons=conflicts + additive + richer + reasons)
         results.append(rec)
-    return results, matches
+    return results
+
+
+def planned_op(r, choice=None):
+    """What apply does with one plan record: CREATE, UPDATE, HOLD or SKIP. The report and
+    the apply step both use this, so the approved report shows exactly what is written."""
+    if choice in ("skip", "target"):
+        return "SKIP"
+    if choice == "both" and r.get("own_card"):
+        return "SKIP"  # it already has a card of its own; a second one would be a duplicate
+    if r.get("source_problem"):
+        return "HOLD"
+    if choice == "both":
+        return "CREATE"
+    if choice == "muse":
+        return "UPDATE"
+    return {"CREATE": "CREATE", "UPDATE_SAFE": "UPDATE", "CONFLICT_REVIEW": "HOLD"}.get(r["action"], "SKIP")
 
 
 # ----------------------------------------------------------------- report
 def plan_options(args):
+    """Every option that affects the plan. All of them are part of the approval."""
     return {"fuzzy": args.fuzzy,
             "target_url": args.target_url.rstrip("/"),
-            "resolve": sorted(args.resolve or [])}
+            "source_id": args.source_id,
+            "resolve": sorted(f"{mid}={r['choice']}" + (f":{r['target_id']}" if r["target_id"] is not None else "")
+                              for mid, r in parse_resolutions(args.resolve).items())}
 
 
 def decisions_digest(rep):
     return digest({
-        "items": [[str(r["muse_id"]), r["action"], r.get("target_id"), r.get("target_candidates"),
+        "items": [[str(r["muse_id"]), r["action"], r.get("resolution"), r["planned_op"], r.get("target_id"), r.get("target_candidates"),
                    sorted(r.get("reasons") or []),
                    [[n.get("created_at"), n.get("note")] for n in r.get("muse_only_notes") or []],
                    r.get("diff")] for r in rep["items"]],
         "areas": [[a["name"], a["action"], a.get("target_id")] for a in rep["areas"]["mapping"]],
-        "projects": [[p["name"], p["action"], p.get("target_id")] for p in rep["projects"]["mapping"]],
+        "projects": [[p["name"], p["action"], p.get("target_id"), p.get("muse_status")] for p in rep["projects"]["mapping"]],
     })
 
 
-def build_report(args, src, snap, mode, forced=None):
+def build_report(args, src, snap, mode, resolutions=None):
+    resolutions = resolutions or {}
     tgt = target_view(snap)
-    areas, areas_target_only, projects, projects_target_only = build_name_maps(src, tgt)
-    results, matches = reconcile(src, tgt, args.fuzzy, forced, {"areas": areas, "projects": projects})
+    prior = load_prior_map(args.state_dir, args.target_url, src["source_id"])
+    areas, areas_target_only, projects, projects_target_only = build_name_maps(src, tgt, prior["pending_project_status"])
+    results = reconcile(src, tgt, args.fuzzy, forced_targets(resolutions), {"areas": areas, "projects": projects},
+                        prior["items"])
+    for r in results:
+        res = resolutions.get(str(r["muse_id"]))
+        r["resolution"] = res["choice"] if res else None
+        r["planned_op"] = planned_op(r, r["resolution"])
     tgt_tags = {norm_tag(t["name"]) for t in tgt["tags"]}
     src_tags = sorted({tg for s in src["items"] for tg in s["tags"]})
     matched_t = {r["target_id"] for r in results if "target_id" in r}
@@ -1176,15 +1355,21 @@ def plan_from_results(results, areas, projects):
     for p in projects:
         if p["action"].startswith("CREATE"):
             plan.append({"op": "POST /api/projects", "name": p["name"], "note": p.get("muse_note") or ""})
+        elif p["action"] == "MAP_SET_STATUS":
+            plan.append({"op": f"PATCH /api/projects/{p['target_id']}", "name": p["name"], "status": p["muse_status"]})
     for r in results:
-        if r["action"] == "CREATE":
-            plan.append({"op": "POST /api/items", "muse_id": r["muse_id"], "headline": r["headline"]})
-        elif r["action"] == "UPDATE_SAFE":
-            plan.append({"op": f"PATCH /api/items/{r['target_id']} (+tags/notes)", "muse_id": r["muse_id"],
-                         "headline": r["headline"], "changes": r["reasons"]})
-        elif r["action"] == "CONFLICT_REVIEW":
-            plan.append({"op": "HOLD (needs --resolve)", "muse_id": r["muse_id"], "headline": r["headline"],
+        row = {"muse_id": r["muse_id"], "headline": r["headline"]}
+        if r.get("resolution"):
+            row["resolution"] = r["resolution"]
+        if r["planned_op"] == "CREATE":
+            plan.append({"op": "POST /api/items", **row})
+        elif r["planned_op"] == "UPDATE":
+            plan.append({"op": f"PATCH /api/items/{r.get('target_id')} (+tags/notes)", **row, "changes": r["reasons"]})
+        elif r["planned_op"] == "HOLD":
+            plan.append({"op": "HOLD (source problem)" if r.get("source_problem") else "HOLD (needs --resolve)", **row,
                          "reasons": r["reasons"]})
+        elif r.get("resolution"):
+            plan.append({"op": "SKIP (nothing written)", **row})
     return plan
 
 
@@ -1219,6 +1404,8 @@ def print_summary(rep):
             '?' + ','.join(map(str, r['target_candidates'])) if r.get('target_candidates') else '-')
         print(f"{str(r['muse_id']):<6} {r['action']:<18} {tid:<8} "
               f"{short(r['headline'], 52):<52} {short('; '.join(r['reasons']), 110)}")
+        if r.get("resolution"):
+            print(f"{'':<6} {'':<18} {'':<8}   · resolved as '{r['resolution']}': {r['planned_op']}")
         for f, d in (r.get("diff") or {}).items():
             print(f"{'':<6} {'':<18} {'':<8}   · {f}: muse={short(d['muse'], 70)!r} | target={short(d['target'], 70)!r}")
         for n in r.get("muse_only_notes") or []:
@@ -1265,16 +1452,14 @@ def check_resolutions(resolutions, rep):
         ch, tid = r["choice"], r["target_id"]
         if rec.get("source_invalid") and ch not in ("skip", "target"):
             errs.append(f"--resolve {mid}={ch}: item has a source problem; only skip/target are allowed")
-        has_target = rec.get("target_id") is not None or tid is not None
+        has_target = rec.get("target_id") is not None
         if tid is not None and ch == "both":
             errs.append(f"--resolve {mid}: both creates a separate card and takes no target id")
-        elif tid is not None:
-            cands = rec.get("target_candidates")
-            if cands is not None and tid not in cands and ch != "both":
-                errs.append(f"--resolve {mid}: target #{tid} is not one of the candidates {cands}")
-        if ch == "muse" and not has_target:
+        elif tid is not None and not has_target and rec.get("target_candidates") is not None:
+            errs.append(f"--resolve {mid}: cannot pair with target #{tid}: {'; '.join(rec['reasons'])}")
+        elif ch == "muse" and not has_target:
             errs.append(f"--resolve {mid}=muse: no target item is paired; use muse:TARGET_ID, both or skip")
-        if ch == "both" and has_target and rec["action"] not in ("CONFLICT_REVIEW",):
+        if ch == "both" and has_target and rec["action"] != "CONFLICT_REVIEW" and not rec.get("own_card"):
             errs.append(f"--resolve {mid}=both: only for CONFLICT_REVIEW items")
     if errs:
         raise MigrationError("invalid --resolve:\n  " + "\n  ".join(errs))
@@ -1282,16 +1467,17 @@ def check_resolutions(resolutions, rep):
 
 # ----------------------------------------------------------------- apply
 class Applier:
-    def __init__(self, args, src, target, rep, resolutions, logf, bdir):
+    def __init__(self, args, src, target, rep, logf, bdir):
         self.args, self.src, self.target, self.rep = args, src, target, rep
-        self.resolutions, self.bdir = resolutions, bdir
+        self.bdir = bdir
         self.logf = logf
         self.stats = {"areas_created": 0, "projects_created": 0, "items_created": 0, "items_updated": 0,
                       "notes_added": 0, "tags_added": 0, "held": 0, "skipped": 0, "errors": 0,
-                      "already_migrated": 0}
+                      "already_migrated": 0, "closed_without_closed_at": 0}
         self.id_map = {}
+        self.prior = load_prior_map(args.state_dir, args.target_url, src["source_id"])
+        self.versions = {}  # target item id -> version to expect on the next write
         self.src_by_id = {str(s["id"]): s for s in src["items"]}
-        self.supports_v2 = rep["target"]["contract_features"]["version_or_updated_by"]
 
     def log(self, msg):
         line = f"{now_utc().isoformat()} {msg}"
@@ -1301,6 +1487,12 @@ class Applier:
 
     def save_map(self):
         write_json(os.path.join(self.bdir, "id-map.json"), self.id_map)
+        save_prior_map(self.args.state_dir, self.args.target_url, self.src["source_id"], self.prior)
+
+    def record(self, mid, tid, how):
+        """Save after every item, so a killed run loses nothing."""
+        self.id_map[mid] = self.prior["items"][mid] = {"target_id": tid, "how": how}
+        self.save_map()
 
     # -- helpers
     def refresh_maps(self):
@@ -1333,11 +1525,25 @@ class Applier:
             return None, f"{kind} '{name}' not found on the target"
         return ids[k], None
 
-    def write(self, method, path, body, idem):
+    def write(self, method, path, body, idem, item_id=None):
         body = dict(body or {})
         body["actor"] = MIGRATION_ACTOR  # older backends ignore unknown fields
-        key = "mig-" + sha256_bytes(f"{self.src['source_id']}|{idem}".encode())[:32]
-        return self.target.request(method, path, body, idem_key=key)
+        if self.versions.get(item_id) is not None:
+            body["expected_version"] = self.versions[item_id]
+        # Same approved plan, operation and body -> same key. A new version or a new
+        # approval is a new request and gets a new key.
+        key = "mig-" + digest([self.src["source_id"], self.rep["approval"]["approval_hash"], idem, body])[:32]
+        out = self.target.request(method, path, body, idem_key=key)
+        if item_id is not None:
+            self.track(item_id, out)
+        return out
+
+    def track(self, item_id, item):
+        """Carry the version of the latest response into the next write to this item."""
+        if isinstance(item, dict) and item.get("id") == item_id and item.get("version") is not None:
+            self.versions[item_id] = item["version"]
+        elif self.versions.get(item_id) is not None:  # a versioned backend that did not return the item
+            self.versions[item_id] = (self.item_now(item_id) or {}).get("version")
 
     def item_now(self, tid):
         st = self.target.get("/api/state")
@@ -1350,44 +1556,32 @@ class Applier:
         if not notes:
             return
         present = self.timeline_now(item_id)  # re-check right before writing (resume safety)
-        todo = muse_only_notes(notes, present, muse_id)
-        for n in todo:
+        for k, n in enumerate(muse_only_notes(notes, present, muse_id)):
             text = migrated_note_text(n, muse_id)
             self.write("POST", f"/api/items/{item_id}/notes", {"text": text},
-                       f"note|{item_id}|{muse_id}|{n.get('created_at')}|{n['note']}")
+                       f"note|{item_id}|{muse_id}|{k}", item_id)  # k keeps repeated identical notes apart
             self.stats["notes_added"] += 1
             self.log(f"  note -> target #{item_id}")
 
-    def add_tags(self, item_id, names, muse_id, why):
-        if not names:
-            return
-        cur = self.item_now(item_id)
-        have = set(tags_of(cur or {}))
+    def add_tags(self, item_id, names, have, why):
         for n in names:
             if n in have:
                 continue
-            body = {"name": n, "note": why}
-            if cur is not None and cur.get("version") is not None:
-                body["expected_version"] = cur["version"]
-            self.write("POST", f"/api/items/{item_id}/tags", body, f"tag|{item_id}|{n}")
+            self.write("POST", f"/api/items/{item_id}/tags", {"name": n, "note": why}, f"tag|{item_id}|{n}", item_id)
             self.stats["tags_added"] += 1
             self.log(f"  tag '{n}' -> target #{item_id}")
 
-    def marker_lookup(self, mid):
-        markers = migration_markers(self.tgt)
-        ids = markers.get((self.src["source_id"], mid), set()) | markers.get((None, mid), set())
-        mapped = self.prior_map.get(mid)
-        if mapped is not None:
-            ids = set(ids) | {mapped}
-        return sorted(i for i in ids if any(t["id"] == i for t in self.tgt["items"]))
+    def marker(self, verb, s, mid):
+        return (f"{verb} from Muse Dash (item {mid}; source {self.src['source_id']}). "
+                f"Original created_at {s.get('created_at') or 'unknown'}"
+                + (f", closed_at {s.get('closed_at')}" if s.get("closed_at") else "") + ".")
 
     # -- main
     def run(self):
-        self.prior_map = load_prior_map(self.args.state_dir, self.args.target_url, self.src["source_id"])
         self.refresh_maps()
         try:
             self.ensure_named()
-        except MigrationError as e:
+        except (MigrationError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as e:
             self.stats["errors"] += 1
             self.log(f"ERROR creating areas/projects: {e}")
             return self.stats
@@ -1399,14 +1593,35 @@ class Applier:
                 self.stats["errors"] += 1
                 self.log(f"ERROR muse #{mid}: {type(e).__name__}: {e}")
         self.save_map()
-        save_prior_map(self.args.state_dir, self.args.target_url, self.src["source_id"], self.prior_map, self.id_map)
         return self.stats
+
+    def create_named(self, kind, name, body):
+        """Create an area or project; if the response was lost, find what was created."""
+        k = norm_name(name)
+        try:
+            return self.write("POST", f"/api/{kind}s", body, f"{kind}|{k}")
+        except MigrationError as e:
+            self.refresh_maps()
+            row = next((x for x in self.tgt[f"{kind}s"] if norm_name(x["name"]) == k), None)
+            if row is None:
+                raise
+            self.log(f"  recovered {kind} '{name}': created as #{row['id']} despite error ({e})")
+            return row
+
+    def set_project_status(self, p, row):
+        body = {"status": p["muse_status"]}
+        if row.get("version") is not None:
+            body["expected_version"] = row["version"]
+        self.write("PATCH", f"/api/projects/{row['id']}", body, f"project-status|{norm_name(p['name'])}")
+        self.prior["pending_project_status"].pop(norm_name(p["name"]), None)
+        self.save_map()
+        self.log(f"set project '{p['name']}' (#{row['id']}) to {p['muse_status']}")
 
     def ensure_named(self):
         for a in self.rep["areas"]["mapping"]:
             k = norm_name(a["name"])
             if a["action"].startswith("CREATE") and k not in self.area_ids:
-                r = self.write("POST", "/api/areas", {"name": a["name"]}, f"area|{k}")
+                r = self.create_named("area", a["name"], {"name": a["name"]})
                 self.area_ids[k] = r["id"]
                 self.stats["areas_created"] += 1
                 self.log(f"created area '{a['name']}' -> #{r['id']}")
@@ -1416,14 +1631,19 @@ class Applier:
                 body = {"name": p["name"]}
                 if p.get("muse_note"):
                     body["note"] = p["muse_note"]
-                r = self.write("POST", "/api/projects", body, f"project|{k}")
+                needs_status = bool(p.get("muse_status")) and p["muse_status"] != "active"
+                if needs_status:  # remembered first, so a later run can finish an interrupted one
+                    self.prior["pending_project_status"][k] = p["muse_status"]
+                    self.save_map()
+                r = self.create_named("project", p["name"], body)
                 self.proj_ids[k] = r["id"]
-                if p.get("muse_status") and p["muse_status"] != "active":
-                    self.write("PATCH", f"/api/projects/{r['id']}", {"status": p["muse_status"]},
-                               f"project-status|{k}")
                 self.stats["projects_created"] += 1
                 self.log(f"created project '{p['name']}' -> #{r['id']}"
                          + (" (with note)" if p.get("muse_note") else ""))
+                if needs_status:
+                    self.set_project_status(p, r)
+            elif p["action"] == "MAP_SET_STATUS":
+                self.set_project_status(p, next(x for x in self.tgt["projects"] if x["id"] == p["target_id"]))
 
     def resolve_refs(self, s):
         aid, pa = self.lookup("area", s.get("area"))
@@ -1431,87 +1651,62 @@ class Applier:
         probs = [x for x in (pa, pp) if x]
         return aid, pid, probs
 
-    def create_item(self, s, mid, r, why):
-        prev = self.marker_lookup(mid)
-        if prev:
-            self.stats["already_migrated"] += 1
-            self.log(f"SKIP create muse #{mid}: already migrated to target #{', #'.join(map(str, prev))}")
-            nid = prev[0]
-            self.id_map[mid] = nid
-            self.add_tags(nid, s["tags"], mid, why)
-            self.add_notes(nid, r["muse_notes"], mid)
-            self.finish_close(nid, s, mid, why)
-            return
+    def create_item(self, s, mid, r):
         aid, pid, probs = self.resolve_refs(s)
         if probs:
             self.stats["held"] += 1
             self.log(f"HOLD muse #{mid}: " + "; ".join(probs))
             return
-        mig_note = (f"Migrated from Muse Dash (item {mid}; source {self.src['source_id']}). "
-                    f"Original created_at {s.get('created_at') or 'unknown'}"
-                    + (f", closed_at {s.get('closed_at')}" if s.get("closed_at") else "") + ".")
+        mig_note = self.marker("Migrated", s, mid)
         body = {"headline": s["headline"], "detail": s["detail"], "area_id": aid, "project_id": pid,
                 "gtd_list": s["gtd_list"], "date": s["date"], "note": mig_note}
         try:
-            created = self.write("POST", "/api/items", body, f"create|{mid}|{why}")
+            created = self.write("POST", "/api/items", body, f"create|{mid}")
         except MigrationError as e:
-            # The response may have been lost after the server created the item: look for the marker.
+            # The response may have been lost after the server created the item: look for the
+            # marker. The plan had no card with it, so one that exists now is ours.
             self.refresh_maps()
-            found = self.marker_lookup(mid)
+            found = sorted(link_index(self.src, self.tgt)[mid]["created"])
             if not found:
                 raise
-            created = {"id": found[0]}
+            created = next(t for t in self.tgt["items"] if t["id"] == found[0])
             self.log(f"  recovered muse #{mid}: created as target #{found[0]} despite error ({e})")
         nid = created["id"]
-        self.id_map[mid] = nid
-        self.save_map()
+        self.record(mid, nid, "created")
         self.stats["items_created"] += 1
         self.log(f"CREATE muse #{mid} -> target #{nid} '{s['headline']}' ({s['gtd_list']})")
-        self.add_tags(nid, s["tags"], mid, mig_note)
+        if "version" not in created:  # not a versioned backend, or a create that returns only the id
+            created = self.item_now(nid) or created
+        self.versions[nid] = created.get("version")
+        if s["gtd_list"] in CLOSED and not created.get("closed_at"):
+            self.stats["closed_without_closed_at"] += 1
+            self.log(f"  WARNING: target #{nid} is {s['gtd_list']} but has no closed_at: this backend does not set it "
+                     f"on create. Its original closed_at ({s.get('closed_at') or 'unknown'}) is in the creation note")
+        self.add_tags(nid, s["tags"], set(), mig_note)
         self.add_notes(nid, r["muse_notes"], mid)
-        self.finish_close(nid, s, mid, mig_note)
-
-    def finish_close(self, nid, s, mid, why):
-        """Closed items are created directly in done/archive; the reference createItem does not
-        set closed_at, so set it with a no-list-change PATCH is impossible. Record it instead."""
-        if s["gtd_list"] in CLOSED:
-            cur = self.item_now(nid)
-            if cur is not None and not cur.get("closed_at"):
-                self.log(f"  note: target #{nid} is {s['gtd_list']} but closed_at is empty "
-                         f"(backend does not set closed_at on create; original {s.get('closed_at') or 'unknown'})")
 
     def apply_item(self, r, mid):
-        s = self.src_by_id[mid]
-        action = r["action"]
-        res = self.resolutions.get(mid)
-        choice = res["choice"] if res else None
-        if choice in ("skip", "target") :
+        s, op, choice = self.src_by_id[mid], r["planned_op"], r.get("resolution")
+        if op == "CREATE":
+            self.create_item(s, mid, r)
+        elif op == "UPDATE":
+            self.update_item(r, s, mid, choice)
+        elif op == "HOLD":
+            self.stats["held"] += 1
+            self.log(f"HOLD muse #{mid} '{s['headline']}': "
+                     + ("; ".join(r["reasons"]) if r.get("source_problem") else "conflict not resolved"))
+        elif choice == "both":
+            self.stats["already_migrated"] += 1
+            self.log(f"SKIP muse #{mid}: 'both' already created its own card; nothing written")
+        elif choice:
             self.stats["skipped"] += 1
             self.log(f"SKIP muse #{mid}: resolved as '{choice}' (target kept)")
-            return
-        if action == "CONFLICT_REVIEW" and choice is None:
-            self.stats["held"] += 1
-            self.log(f"HOLD muse #{mid} '{s['headline']}': conflict not resolved")
-            return
-        if r.get("already_migrated") and choice != "both":
-            self.stats["already_migrated"] += 1
-            self.log(f"SKIP muse #{mid}: already migrated to target #{r['previously_migrated_to']}")
-            return
-        if action in ("SKIP_IDENTICAL", "SKIP_TARGET_RICHER") and choice is None:
+        else:
             self.stats["skipped"] += 1
             self.log(f"SKIP muse #{mid} == target #{r.get('target_id')} "
-                     f"({'identical' if action == 'SKIP_IDENTICAL' else 'target is richer'})")
-            return
-        if action == "CREATE" or choice == "both" or (action == "CONFLICT_REVIEW" and r.get("target_id") is None
-                                                     and choice in ("muse",)):
-            if choice == "muse" and r.get("target_id") is None:
-                raise MigrationError("muse requires a paired target")
-            self.create_item(s, mid, r, "both" if choice == "both" else "create")
-            return
-        # UPDATE_SAFE, or a conflict resolved as 'muse' (possibly with a chosen target)
-        self.update_item(r, s, mid, action, choice)
+                     f"({'identical' if r['action'] == 'SKIP_IDENTICAL' else 'target is richer'})")
 
-    def update_item(self, r, s, mid, action, choice):
+    def update_item(self, r, s, mid, choice):
         tid = r.get("target_id")
         if tid is None:
             raise MigrationError("no paired target item to update")
@@ -1523,71 +1718,46 @@ class Applier:
             changed = cur.get("version") != r.get("target_version")
         else:
             changed = cur.get("updated_at") != r.get("target_updated_at")
-        if changed and not muse_wins:
-            # resume: if the change is only our own earlier migration writes, continue
-            if not self.only_migration_changes(tid, r):
-                self.stats["held"] += 1
-                self.log(f"HOLD muse #{mid}: target #{tid} changed since the dry run")
-                return
-        why = f"Merged from Muse Dash (item {mid}; source {self.src['source_id']})."
-        patch = {}
-        if s["date"] and not cur.get("date"):
+        if changed:
+            self.stats["held"] += 1
+            self.log(f"HOLD muse #{mid}: target #{tid} changed since the dry run")
+            return
+        self.versions[tid] = cur.get("version")
+        why = self.marker("Merged", s, mid)
+        patch, patch_note = {}, why
+        if muse_wins and r.get("headline_conflict") and s["headline"]:
+            patch["headline"] = s["headline"]
+        if s["date"] and (not cur.get("date") or (muse_wins and s["date"] != cur.get("date"))):
             patch["date"] = s["date"]
         rel = detail_relation(s["detail"], cur.get("detail"))
-        if s["detail"] and (rel == "target_empty" or rel == "target_subset" or (rel == "different" and muse_wins)):
+        if rel in ("target_empty", "target_subset") or (rel == "different" and muse_wins):
             patch["detail"] = s["detail"]
             if cur.get("detail"):
-                why += f" Previous target detail: {cur.get('detail')}"
+                patch_note += f" Previous target detail: {cur.get('detail')}"
         aid, pid, probs = self.resolve_refs(s)
         if probs:
             self.stats["held"] += 1
             self.log(f"HOLD muse #{mid}: " + "; ".join(probs) + " (nothing written)")
             return
-        if s.get("area") and (cur.get("area_id") is None or muse_wins) and aid is not None and aid != cur.get("area_id"):
+        if aid is not None and aid != cur.get("area_id") and (cur.get("area_id") is None or muse_wins):
             patch["area_id"] = aid
-        if s.get("project") and (cur.get("project_id") is None or muse_wins) and pid is not None \
-                and pid != cur.get("project_id"):
+        if pid is not None and pid != cur.get("project_id") and (cur.get("project_id") is None or muse_wins):
             patch["project_id"] = pid
-        if muse_wins:
-            if s["gtd_list"] != norm_list(cur.get("gtd_list")):
-                patch["gtd_list"] = s["gtd_list"]
-            if s["date"] and s["date"] != cur.get("date"):
-                patch["date"] = s["date"]
-        wrote = False
+        if muse_wins and s["gtd_list"] != norm_list(cur.get("gtd_list")):
+            patch["gtd_list"] = s["gtd_list"]
+        before = self.stats["tags_added"] + self.stats["notes_added"]
         if patch:
-            patch["note"] = why
-            if cur.get("version") is not None:
-                patch["expected_version"] = cur["version"]
-            self.write("PATCH", f"/api/items/{tid}", patch, f"patch|{mid}|{tid}|{canonical(patch)}")
-            wrote = True
-            self.log(f"UPDATE target #{tid} from muse #{mid}: "
-                     f"{sorted(k for k in patch if k not in ('note', 'expected_version', 'actor'))}")
-        cur_tags = set(tags_of(cur))
-        removed = target_removed_tags(self.timeline_now(tid))
-        want = [x for x in s["tags"] if x not in cur_tags and (muse_wins or x not in removed)]
-        before_tags = self.stats["tags_added"]
-        self.add_tags(tid, want, mid, why)
-        notes = r.get("muse_only_notes") or []
-        if muse_wins and not notes:
-            notes = r.get("muse_notes") or []
-        before_notes = self.stats["notes_added"]
-        self.add_notes(tid, notes, mid)
-        if wrote or self.stats["tags_added"] > before_tags or self.stats["notes_added"] > before_notes:
+            self.write("PATCH", f"/api/items/{tid}", {**patch, "note": patch_note}, f"patch|{mid}|{tid}", tid)
+            self.log(f"UPDATE target #{tid} from muse #{mid}: {sorted(patch)}")
+        # The plan never adds a deliberately removed tag unless the owner chose 'muse'.
+        self.add_tags(tid, s["tags"], set(tags_of(cur)), why)
+        self.add_notes(tid, r["muse_notes"], mid)
+        if patch or self.stats["tags_added"] + self.stats["notes_added"] > before:
             self.stats["items_updated"] += 1
         else:
             self.stats["skipped"] += 1
             self.log(f"SKIP muse #{mid}: target #{tid} already has everything planned")
-        self.id_map[mid] = tid
-
-    def only_migration_changes(self, tid, r):
-        """True if every timeline entry added since the dry run was written by this migration."""
-        before_ids = {e.get("id") for e in r.get("target_notes") or []}
-        tl = self.timeline_now(tid)
-        known = {e.get("id") for e in (self.dry_tl or {}).get(str(tid), [])}
-        new = [e for e in tl if e.get("id") not in known]
-        if not new:
-            return False
-        return all("Muse Dash" in ((e.get("note") or "") + (e.get("detail") or "")) for e in new)
+        self.record(mid, tid, "created" if r.get("own_card") else "merged")
 
 
 def _map_path(state_dir, target_url, source_id):
@@ -1596,25 +1766,27 @@ def _map_path(state_dir, target_url, source_id):
 
 
 def load_prior_map(state_dir, target_url, source_id):
-    p = _map_path(state_dir, target_url, source_id)
+    """{"items": {muse_id: {target_id, how}}, "pending_project_status": {name: status}}."""
     try:
-        with open(p, encoding="utf-8") as f:
-            return {str(k): v for k, v in json.load(f).items()}
+        with open(_map_path(state_dir, target_url, source_id), encoding="utf-8") as f:
+            doc = json.load(f)
     except (OSError, ValueError):
-        return {}
+        doc = {}
+    if "items" not in doc:  # version 2.0.0: {muse_id: target_id}, created and merged not told apart
+        doc = {"items": {str(k): {"target_id": v, "how": "unknown"} for k, v in doc.items()}}
+    doc.setdefault("pending_project_status", {})
+    return doc
 
 
-def save_prior_map(state_dir, target_url, source_id, prior, new):
+def save_prior_map(state_dir, target_url, source_id, doc):
     p = _map_path(state_dir, target_url, source_id)
     makedirs_private(os.path.dirname(p))
-    merged = dict(prior)
-    merged.update(new)
-    write_json(p, merged)
+    write_json(p, doc)
 
 
 # ----------------------------------------------------------------- main
 def verify_approval(approved, args, src, before, rep_now):
-    if approved.get("report_format") != REPORT_FORMAT:
+    if not isinstance(approved, dict) or approved.get("report_format") != REPORT_FORMAT:
         raise MigrationError("the approved report is not a v2 dry-run report from this script version; re-run the dry run")
     if approved.get("mode") != "dry-run":
         raise MigrationError(f"the approved report is not a dry run (mode={approved.get('mode')!r})")
@@ -1628,15 +1800,15 @@ def verify_approval(approved, args, src, before, rep_now):
     if approved.get("target", {}).get("fingerprint") != snapshot_fingerprint(before):
         raise MigrationError("target changed since the approved dry run; re-run the dry run")
     ao, no = approved.get("options") or {}, plan_options(args)
-    for k in ("fuzzy", "target_url"):
-        if ao.get(k) != no.get(k):
+    for k in no:
+        if ao.get(k) != no[k]:
             raise MigrationError(f"option --{k.replace('_', '-')} differs from the approved dry run "
-                                 f"({ao.get(k)!r} vs {no.get(k)!r}); re-run the dry run with the same options")
+                                 f"({ao.get(k)!r} vs {no[k]!r}); re-run the dry run with the options you want, "
+                                 "then approve that report")
     if (approved.get("approval") or {}).get("decisions_digest") != rep_now["approval"]["decisions_digest"]:
         raise MigrationError("the recomputed plan differs from the approved dry-run plan; re-run the dry run")
-    if (approved.get("approval") or {}).get("approval_hash") != digest(
-            {k: v for k, v in approved["approval"].items() if k != "approval_hash"}):
-        raise MigrationError("the approved report's approval hash is inconsistent (edited report?)")
+    if approved["approval"] != rep_now["approval"]:
+        raise MigrationError("the approved report's approval section does not match the recomputed one (edited report?)")
 
 
 def main(argv=None):
@@ -1655,11 +1827,15 @@ def main(argv=None):
                     "(default ~/.local/state/gtd-migration)")
     ap.add_argument("--report", default=None, help="JSON report path for dry runs (default <state-dir>/dry-run-report.json)")
     ap.add_argument("--approve-report", help="dry-run report the owner approved; --apply refuses if the source "
-                    "(incl. WAL), target, options or plan changed since")
+                    "(incl. WAL), target, options (incl. --resolve) or plan changed since")
     ap.add_argument("--resolve", action="append",
                     help="decision for any Muse item: MUSE_ID=target|muse|both|skip, or MUSE_ID=target:TARGET_ID / "
                          "muse:TARGET_ID to pick among duplicates. target/skip = keep target, write nothing; "
-                         "muse = merge Muse values into the paired target; both = create a separate card")
+                         "muse = merge Muse values into the paired target; both = create a separate card. "
+                         "Pass the same set to the dry run and to --apply")
+    ap.add_argument("--source-id", default=None,
+                    help="stable id of this Muse board, so a later export is recognised as the same board "
+                         "(default: derived from the content; the dry run prints it, reuse that value)")
     ap.add_argument("--fuzzy", type=float, default=0.88, help="fuzzy headline match threshold (default 0.88)")
     ap.add_argument("--backup-dir", default=None, help="backup root (default <state-dir>/backups)")
     ap.add_argument("--allow-repo-output", action="store_true",
@@ -1670,12 +1846,15 @@ def main(argv=None):
 
     try:
         resolutions = parse_resolutions(args.resolve)
-        forced = forced_targets(resolutions)
-        src = load_source(args.source)
+        if args.source_id is not None and not SOURCE_ID_RE.match(args.source_id):
+            raise MigrationError("--source-id must be 1-64 letters, digits, '-' or '_'")
+        check_output_path(args.state_dir, args.allow_repo_output, "the id map and other state")
+        src = load_source(args.source, args.source_id)
         target = Target(args.target_url, args.token_env, allow_writes=False,
                         token_header=args.token_header, auth_scheme=args.auth_scheme)
         before = target.snapshot(with_timelines=True)
-        rep = build_report(args, src, before, mode, forced)
+        rep = build_report(args, src, before, mode, resolutions)
+        check_resolutions(resolutions, rep)
 
         if mode == "dry-run":
             path = os.path.abspath(os.path.expanduser(args.report)) if args.report else \
@@ -1693,8 +1872,7 @@ def main(argv=None):
             write_json(path, rep)
             print_summary(rep)
             if resolutions:
-                check_resolutions(resolutions, rep)
-                print("--resolve entries are valid for this plan.")
+                print("Pass the same --resolve set to --apply: " + " ".join(rep["options"]["resolve"]))
             print(f"Report: {path}")
             print(f"Approval hash: {rep['approval']['approval_hash']}")
             print(f"Target unchanged during dry run: {rep['verification']['target_unchanged']} "
@@ -1710,43 +1888,36 @@ def main(argv=None):
                 approved = json.load(f)
         except (OSError, ValueError) as e:
             raise MigrationError(f"cannot read --approve-report: {e}")
-        # The approved plan was computed without --resolve target choices; recompute the same way,
-        # then apply the choices.
-        approved_res = parse_resolutions((approved.get("options") or {}).get("resolve") or [])
-        rep_plain = build_report(args, src, before, "apply", forced_targets(approved_res))
-        verify_approval(approved, args, src, before, rep_plain)
-        check_resolutions(resolutions, rep)  # rep includes any target chosen with :TARGET_ID
+        verify_approval(approved, args, src, before, rep)
         backup_root = os.path.abspath(os.path.expanduser(args.backup_dir)) if args.backup_dir else \
             os.path.join(args.state_dir, "backups")
         check_output_path(backup_root, args.allow_repo_output, "backups")
-        bdir = os.path.join(backup_root, stamp())
         makedirs_private(backup_root)
-        makedirs_private(bdir)
-        shutil.copy2(args.source, os.path.join(bdir, "source-" + os.path.basename(args.source)))
-        for ext in ("-wal", "-shm"):
+        bdir = os.path.join(backup_root, f"{stamp()}-{uuid.uuid4().hex[:6]}")
+        os.mkdir(bdir, 0o700)  # never share a folder with another run
+        for ext in ("", "-wal", "-shm"):
             if os.path.exists(args.source + ext):
-                shutil.copy2(args.source + ext, os.path.join(bdir, "source-" + os.path.basename(args.source) + ext))
+                copy_private(args.source + ext, os.path.join(bdir, "source-" + os.path.basename(args.source) + ext))
         write_json(os.path.join(bdir, "source-normalized.json"),
                    {k: src[k] for k in ("areas", "projects", "items", "timelines", "labels")})
         snap_before = to_snapshot_v1(before)
         write_json(os.path.join(bdir, "target-before.snapshot.json"), snap_before)
         with open(os.path.join(bdir, "target-before.snapshot.json"), encoding="utf-8") as f:
             reread = json.load(f)
-        if reread.get("checksum") != snap_before["checksum"]:
+        if not reread.get("checksum") == snap_before["checksum"] == snapshot_checksum(reread):
             raise MigrationError("backup snapshot verification failed; nothing was written")
         write_json(os.path.join(bdir, "pre-apply-report.json"), rep)
-        with open(os.path.join(bdir, "RESTORE.txt"), "w", encoding="utf-8") as f:
+        with open_private(os.path.join(bdir, "RESTORE.txt")) as f:
             f.write(RESTORE_README)
-        unresolved = [r for r in rep["items"] if r["action"] == "CONFLICT_REVIEW" and str(r["muse_id"]) not in resolutions]
-        print(f"Backups saved in {bdir}" + (f" ({len(unresolved)} unresolved conflicts will be held)" if unresolved else ""))
+        unresolved = [r for r in rep["items"] if r["planned_op"] == "HOLD"]
+        print(f"Backups saved in {bdir}" + (f" ({len(unresolved)} unresolved items will be held)" if unresolved else ""))
         print("Pause other writers (UI, routines, agents) during --apply: until the backend enforces "
               "expected_version, concurrent edits cannot be fully prevented.")
         target.allow_writes = True
         stats = None
         try:
-            with open(os.path.join(bdir, "apply-log.txt"), "w", encoding="utf-8") as logf:
-                ap_ = Applier(args, src, target, rep, resolutions, logf, bdir)
-                ap_.dry_tl = before.get("timelines")
+            with open_private(os.path.join(bdir, "apply-log.txt")) as logf:
+                ap_ = Applier(args, src, target, rep, logf, bdir)
                 stats = ap_.run()
         finally:
             try:

@@ -12,4 +12,11 @@ dry-run-report*.json
 backups/
 muse-export*
 *.snapshot.json
+source-normalized.json
+id-map.json
+id-maps/
+apply-log.txt
+RESTORE.txt
+*.sqlite
+*.sqlite3
 __pycache__/

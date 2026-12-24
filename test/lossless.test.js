@@ -124,3 +124,9 @@ test('refresh saves a detail whose currency or sign changed', () => {
   store.refreshItem(id, { detail: 'pay €50 - balance: 20%' }); // punctuation only
   assert.strictEqual(item(id).detail, 'Pay €50, balance 20%');
 });
+
+test('an item created in a closed list gets closed_at, an open one does not', () => {
+  assert.ok(store.createItem({ headline: 'Born done', gtd_list: 'done' }).closed_at);
+  assert.ok(store.createItem({ headline: 'Born archived', gtd_list: 'archive' }).closed_at);
+  assert.strictEqual(store.createItem({ headline: 'Born open' }).closed_at, null);
+});
