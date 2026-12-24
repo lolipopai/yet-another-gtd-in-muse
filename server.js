@@ -25,8 +25,9 @@ app.post('/api/items/:id/refresh', wrap(req => store.refreshItem(+req.params.id,
 // move to Done instead of being carried forward or deleted. Returns the
 // items closed; a headline with no single open match is skipped.
 app.post('/api/refresh/close', wrap(req => store.closeItemsByHeadline(req.body.headlines, req.body.note)));
-// Bulk order: { ids: [...] }, all in one GTD list. Writes no timeline entries.
-app.post('/api/items/order', wrap(req => store.setOrder(req.body.ids)));
+// Bulk order: { ids: [...], note }, all in one GTD list. Items whose
+// position changes get one timeline entry each, carrying the note.
+app.post('/api/items/order', wrap(req => store.setOrder(req.body.ids, req.body.note || '')));
 app.post('/api/items/:id/move', wrap(req => store.moveItem(+req.params.id, req.body.direction, req.body.scope, req.body.note)));
 app.post('/api/items/:id/notes', wrap(req => store.addNote(+req.params.id, req.body.text)));
 app.patch('/api/items/:id/date', wrap(req => store.setDate(+req.params.id, req.body.date, req.body.note)));

@@ -26,24 +26,26 @@ loop is the product; the board is where you watch it happen.*
 
 1. **The agent maintains it, not you.** Capturing, filing, reviewing,
    closing — the upkeep that kills every GTD system — is the agent's job.
-   It re-reads your calendar, email, and goals daily and keeps the board
-   true, so the list never goes stale and you never do a weekly review
-   just to trust it again.
-2. **Worry-free by design.** Finished and expired items are closed for
-   you, with the reason logged. What waits for you is a handful of real
-   decisions, not a wall of 31 "needs you". Open the board and in about
-   ten seconds you know what today needs.
-3. **You steer in plain language.** "Move that to Sent", "close the trip
-   item — booked". No forms, no manual sorting, no dragging cards. The
-   agent orders by due date and importance; you only judge.
-4. **Nothing is lost, everything is auditable.** No deletions, no
-   resurrections, your placements always win over the refresh. Every
-   change lands on the item's timeline with its reason — you can always
-   ask "why is this here?" and get an answer.
-5. **Your book, above any agent.** The task layer is explicit and
-   vendor-neutral by design: six lists you can read and edit, not a
-   hidden memory inside one vendor's agent. Switch agents, keep the
-   book.
+   It re-reads your calendar, email, and goals daily. The aim is a board
+   that stays true without a weekly review just to trust it again.
+2. **Worry-free by design.** Finished items are closed for you, with the
+   reason logged. A passed date alone never closes an item: if something
+   can still be done, the agent raises it with you; if the event is
+   simply over, it is archived with the reason. The goal is that only a
+   handful of real decisions wait for you — needs-you is a budget to
+   stay under, not a headline number.
+3. **You steer in plain language.** "Move that to Sent", "close the
+   dentist item — booked". No forms, no manual sorting, no dragging
+   cards. The agent places new and woken items by due date and
+   importance and leaves your existing order alone; you only judge.
+4. **Nothing is lost, everything is auditable.** Two rules are in the
+   code: nothing can be deleted, and a refresh cannot reopen what is
+   closed. The rest — including "your placements win" — are instructions
+   the agent follows. Every change lands on the item's timeline with its
+   reason, so you can ask "why is this here?" and get an answer.
+5. **Explicit now, portable next.** The rules are public and the six
+   lists are yours to read and edit. The data still lives inside Muse;
+   making it readable by another vendor's agent is next.
 
 ## The board
 
@@ -51,12 +53,12 @@ Six lists, nothing more:
 
 **Inbox → Doing → Sent → Delayed → Done → Archive**
 
-*Sent* is the one classic GTD misses: handed off, waiting on someone
-else, out of your attention until it is due. The board opens on what
-needs you today — finished and moot items are closed for you, with the
-reason logged, never pushed back as a review queue. Open it, and within
-about ten seconds you can say what today needs. Worry-free, or it
-isn't working.
+*Sent* is the list classic GTD calls Waiting For, sharpened: handed
+off, waiting on someone else, out of your attention until it is due.
+The board opens on what needs you today — finished items are closed for
+you, with the reason logged, never pushed back as a review queue. Open
+it, and within about ten seconds you can say what today needs.
+Worry-free, or it isn't working.
 
 ![Muse-Boosted GTD board with an item timeline open](docs/screenshot.png)
 
@@ -78,7 +80,7 @@ reporting done. All you paste into Muse is one line:
 > repo's BUILD.md.
 
 Once built, updates are just conversation: "move that to Sent",
-"add a note that the vendor replied", "close the trip item — booked".
+"add a note that the vendor replied", "close the dentist item — booked".
 
 Want to click around first? The
 **[live board preview](https://lolipopai.github.io/yet-another-gtd-in-muse/)**
@@ -91,7 +93,7 @@ get when you build it with Muse.
 ![The daily refresh: sources, agent re-reads, reconcile, board](docs/readme-refresh.png)
 
 That is the whole method in two pictures — who does what (top), and how
-the board stays current by itself (above). The rules behind them, the
+the board is kept current (above). The rules behind them, the
 actions API, and the data model live in **[METHOD.md](METHOD.md)**.
 
 ## Go deeper

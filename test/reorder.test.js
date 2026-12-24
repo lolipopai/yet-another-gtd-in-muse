@@ -41,17 +41,21 @@ test('move reorders items whose sort_order ties across areas', () => {
   assert.deepStrictEqual(inList('doing'), ['A', 'B']);
 });
 
-test('setOrder arranges items in bulk and writes no timeline entries', () => {
+test('setOrder arranges items in bulk and logs only positions that change', () => {
   const [x, y, z] = ['X', 'Y', 'Z'].map(headline =>
     store.createItem({ headline, gtd_list: 'delayed' }));
   const count = () => [x, y, z].reduce((n, i) => n + store.getTimeline(i.id).length, 0);
   const before = count();
-  store.setOrder([z.id, x.id, y.id]);
+  store.setOrder([z.id, x.id, y.id], 'Nearest due first');
   assert.deepStrictEqual(inList('delayed'), ['Z', 'X', 'Y']);
-  // A subset trades places; the item left out keeps its position.
+  // All three positions changed: one 'moved' entry each, with the reason.
+  assert.strictEqual(count(), before + 3);
+  assert.strictEqual(store.getTimeline(z.id)[0].note, 'Nearest due first');
+  // A subset trades places; the item left out keeps its position and
+  // gets no entry. Only the two swapped items are logged.
   store.setOrder([y.id, z.id]);
   assert.deepStrictEqual(inList('delayed'), ['Y', 'X', 'Z']);
-  assert.strictEqual(count(), before);
+  assert.strictEqual(count(), before + 5);
 
   const other = store.createItem({ headline: 'Other', gtd_list: 'inbox' });
   assert.throws(() => store.setOrder([x.id, other.id]), /share one GTD list/);
