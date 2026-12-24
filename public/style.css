@@ -43,3 +43,4 @@ main { display:flex; gap:14px; padding:6px 20px 30px; overflow-x:auto; align-ite
 main.projects-view { flex-direction: column; }
 .project-section { width: 100%; }
 .project-columns { display:flex; gap:14px; overflow-x:auto; align-items:flex-start; }
+#search { min-width:200px; }

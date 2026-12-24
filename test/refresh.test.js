@@ -25,10 +25,14 @@ test('refresh: reword-only and no-change write no timeline entry', () => {
   assert.strictEqual(out.detail, 'Keep $100 until Jan 20, 2027.');
   assert.strictEqual(store.getTimeline(item.id).length, before);
 
-  // Substantively new wording updates the detail but still logs nothing.
+  // Substantively new wording updates the detail AND logs one entry:
+  // a rewrite is a change, and it must leave a trace with a reason.
   out = store.refreshItem(item.id, { detail: 'Review posted; close after Jan 20, 2027.' });
   assert.strictEqual(out.detail, 'Review posted; close after Jan 20, 2027.');
-  assert.strictEqual(store.getTimeline(item.id).length, before);
+  const entries = store.getTimeline(item.id);
+  assert.strictEqual(entries.length, before + 1);
+  assert.match(entries[0].detail, /detail updated/);
+  assert.strictEqual(entries[0].note, 'No reason supplied');
 });
 
 test('refresh: meaningful change logs one refreshed entry with diff', () => {

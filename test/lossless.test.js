@@ -67,7 +67,7 @@ test('refresh never leaves a Delayed item without a wake date', () => {
   const before = store.getTimeline(parked.id).length;
   store.refreshItem(parked.id, { detail: 'More context' });
   assert.strictEqual(item(parked.id).gtd_list, 'delayed');
-  assert.strictEqual(store.getTimeline(parked.id).length, before);
+  assert.strictEqual(store.getTimeline(parked.id).length, before + 1); // detail rewrite is logged
 });
 
 test('waking restores the due date in one entry, and re-running is silent', () => {

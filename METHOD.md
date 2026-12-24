@@ -27,7 +27,7 @@ labor. **Muse maintains the board; you steer it in chat.**
 
 ```mermaid
 flowchart LR
-    U(["🧑 <b>You</b><br/>'The class moved<br/>to next Saturday'"])
+    U(["🧑 <b>You</b><br/>'The dentist moved<br/>to next Thursday'"])
     M(["🤖 <b>Muse</b><br/>checks calendar, email,<br/>and the board"])
     A["✅ <b>Work done</b><br/>calendar moved · email sent ·<br/>board updated"]
     T["📝 <b>Logged</b><br/>what changed + why,<br/>in a single entry"]
@@ -140,9 +140,11 @@ The refresh follows these rules:
 - **When in doubt, Muse keeps the item open, leaves it where you put it,
   and asks.**
 - A timeline entry is written **only when an item actually changed** —
-  meaningfully: its date, area, GTD list, or project. A refresh that
-  merely rewords an item's detail writes no entry, and wording that is
-  unchanged in substance is kept verbatim rather than rewritten. The
+  meaningfully: its date, area, GTD list, project, or a substantive
+  rewrite of its detail. Wording that is unchanged in substance is kept
+  verbatim rather than rewritten, and writes no entry. Every entry a
+  refresh writes carries a reason: the agent's note, or an explicit
+  "No reason supplied" marker when it gave none. The
   refresh reuses existing wording unless the facts changed, and states
   absolute dates ("by Dec 20") instead of relative countdowns ("in 3
   days") that would force a rewording every day.
@@ -179,22 +181,19 @@ The step-by-step decision charts Muse follows are in
 The board is shared state between you and the agent, so updating it looks
 like conversation:
 
-> **You:** The Saturday makeup class moved to next week — there's a
-> performance this week.
-> **Muse:** Done. Calendar moved to Sat 13:30–15:30 next week, the board
-> entry now shows the new date, and the change is logged on the item with
-> your reason attached. This Saturday is clear for the performance.
+> **You:** The dentist moved to next Thursday.
+> **Muse:** Done. Calendar moved, the board entry now shows the new
+> date, and the change is logged on the item with your reason attached.
 
-> **You:** I sent the email to the organizer, cc'd my kid.
+> **You:** I sent the vendor the quote request.
 > **Muse:** Logged. The item is now in Sent with a note recording
 > the send; I'll check for a reply on Wednesday and draft the follow-up
 > when it lands.
 
 > **You:** What's actually on my plate this week?
-> **Muse:** Three things need you: the trip booking decision (refundable
-> until Monday), the school reply (waiting on your kid's answer first),
-> and the invoice check on Friday. Everything else is waiting on other
-> people.
+> **Muse:** Three things need you: the contractor bids decision, the
+> vendor reply (waiting on their answer first), and the invoice check
+> on Friday. Everything else is waiting on other people.
 
 ![Muse-Boosted GTD board with an item timeline open](docs/screenshot.png)
 
@@ -219,7 +218,7 @@ GTD works when the system is trusted, and it is trusted only while it is
 current. The capture-and-review discipline that keeps it current is exactly
 the part people drop when life gets busy. An agent that already reads your
 calendar and mail can carry that maintenance load: it notices the moved
-class, the unanswered email, the deadline creeping up, and keeps the board
+appointment, the unanswered email, the deadline creeping up, and keeps the board
 honest. You keep the part that should stay human — deciding what matters,
 what to drop, and what "done" means. The dashboard becomes the shared
 surface where the agent's bookkeeping and your judgment meet.
@@ -269,7 +268,7 @@ Everything the UI can do, the agent can do through the same operations:
 | Get state        | Full board: areas, GTD lists, projects, tags, counts      |
 | Create item      | File a new commitment from conversation                   |
 | Move item        | Change area, GTD list, or order — with an optional note   |
-| Set order        | Arrange items within a GTD list in one call; not logged   |
+| Set order        | Arrange items within a GTD list; changed positions logged |
 | Set date         | Change an item's date, logged with from/to and its reason |
 | Add note entry   | Append a timestamped note to the item's timeline          |
 | Tag / untag      | Add or remove free-form tags                              |
@@ -305,6 +304,8 @@ as a Muse Space they are exposed as named actions Muse calls directly.
   which starts folded away so finished work doesn't compete for
   attention. Its header counts any items still open inside.
 - **Tags**: multiple free-form tags per item, with one-click tag filtering.
+- **Search**: one box filters items live across every list and view by
+  headline, detail, and tags; combines with the tag filter.
 - **One timeline per item**: every change — created, moved, date changed,
   tags changed, project assigned, done / archived / reopened — is a
   timestamped entry, and each change can carry a note explaining why. A
@@ -363,7 +364,8 @@ the change produces:
 - `POST /api/items/:id/move` — reorder one place (`{ "direction": "up" | "down",
   "scope": "area" | "gtd" | "project" }`; scope defaults to `area`)
 - `POST /api/items/order` — put items of one GTD list in the given order
-  (`{ "ids": [3, 1, 2] }`); writes no timeline entries
+  (`{ "ids": [3, 1, 2], "note": "..." }`); items whose position changes
+  get one timeline entry each, carrying the note
 - `POST /api/items/:id/refresh` — daily-refresh update (detail, date, area,
   GTD list, project, or `status: "done"`); one `refreshed` or `done` entry,
   or none if nothing meaningful changed. Closed items are left untouched

@@ -236,12 +236,14 @@ function updateItem(id, patch) {
 }
 
 // Daily-refresh update for one item. Meaningful changes — date, area,
-// GTD list, project — are the ONLY ones that earn a timeline entry: a
+// GTD list, project, and a substantive rewrite of `detail` — earn a
 // single 'refreshed' entry with the diff spelled out in its detail.
-// Pure rewording of `detail` never logs, and wording that is unchanged
-// in substance (normalized-equal) is not even written back: the stored
-// text stays verbatim. A refresh that changes nothing meaningful
-// writes no entry at all — silence means nothing changed. Closed
+// Wording that is unchanged in substance (normalized-equal) is not
+// even written back: the stored text stays verbatim. A refresh that
+// changes nothing meaningful writes no entry at all — silence means
+// nothing changed. Every entry a refresh writes carries a reason:
+// the caller's `note`, or an explicit marker when none was supplied,
+// so a missing reason is visible instead of silent. Closed
 // (done/archive) items are permanent: refresh leaves them untouched
 // and never resurrects them. Manual edits go through updateItem,
 // which still logs every exact change.
@@ -259,7 +261,7 @@ function refreshItem(id, patch) {
     const now = new Date().toISOString();
     db.prepare("UPDATE items SET gtd_list = 'done', closed_at = ?, updated_at = ? WHERE id = ?")
       .run(now, now, id);
-    logEntry(id, 'done', 'Closed by the daily refresh', patch.note || '');
+    logEntry(id, 'done', 'Closed by the daily refresh', patch.note || 'No reason supplied');
     return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(id));
   }
   const sets = [], vals = [], diffs = [];
@@ -267,7 +269,8 @@ function refreshItem(id, patch) {
 
   if (patch.detail !== undefined &&
       normalizeText(patch.detail) !== normalizeText(item.detail)) {
-    set('detail', patch.detail); // substantive, but rewording never logs
+    set('detail', patch.detail);
+    diffs.push('detail updated');
   }
   if (patch.date !== undefined) {
     const date = checkDate(patch.date);
@@ -302,7 +305,8 @@ function refreshItem(id, patch) {
   db.prepare(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
   if (diffs.length) {
     logEntry(id, 'refreshed',
-      `Updated by the daily refresh: ${diffs.join('; ')}`, patch.note || '');
+      `Updated by the daily refresh: ${diffs.join('; ')}`,
+      patch.note || 'No reason supplied');
   }
   return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(id));
 }
@@ -347,9 +351,10 @@ function breakOrderTies() {
 
 // Bulk "set order" for the agent: put these items, all from one GTD list,
 // in the given order. They trade the positions they already hold, so items
-// left out stay where they are. Ordering is not a change to the commitment,
-// so unlike the one-step moveItem it writes no timeline entries.
-function setOrder(ids) {
+// left out stay where they are. Items whose position actually changes get
+// one 'moved' timeline entry each, carrying the caller's note (or an
+// explicit marker when none was supplied); unchanged positions stay silent.
+function setOrder(ids, note = '') {
   if (!Array.isArray(ids) || !ids.length) throw new Error('ids are required');
   if (new Set(ids).size !== ids.length) throw new Error('ids must be unique');
   const get = db.prepare('SELECT * FROM items WHERE id = ?');
@@ -358,9 +363,15 @@ function setOrder(ids) {
   if (items.some(i => !i)) throw new Error('item not found');
   if (items.some(i => i.gtd_list !== items[0].gtd_list)) throw new Error('items must share one GTD list');
   breakOrderTies();
+  const before = new Map(rows().map(i => [i.id, i.sort_order]));
   const slots = rows().map(i => i.sort_order).sort((a, b) => a - b);
   const upd = db.prepare('UPDATE items SET sort_order = ? WHERE id = ?');
-  ids.forEach((id, i) => upd.run(slots[i], id));
+  ids.forEach((id, i) => {
+    upd.run(slots[i], id);
+    if (before.get(id) !== slots[i]) {
+      logEntry(id, 'moved', 'Reordered within its GTD list', note || 'No reason supplied');
+    }
+  });
   return rows().map(itemWithTags);
 }
 

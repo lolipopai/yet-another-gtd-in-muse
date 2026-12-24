@@ -14,6 +14,7 @@ const ENTRY_LABELS = {
 let state = null;
 let view = 'gtd';
 let tagFilter = null;
+let searchQuery = '';
 let openItemId = null;
 // Which groups are collapsed. Client-side view state only — expanded by
 // default, nothing persisted. expandedGroups records explicit expansions
@@ -100,7 +101,14 @@ async function refresh() {
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const closed = i => i.gtd_list === 'done' || i.gtd_list === 'archive';
-const visible = i => !tagFilter || i.tags.some(t => t.name === tagFilter);
+const matchesSearch = i => {
+  const q = searchQuery.trim().toLowerCase();
+  if (!q) return true;
+  const hay = [i.headline, i.detail, ...(i.tags || []).map(t => t.name)]
+    .filter(Boolean).join(' ').toLowerCase();
+  return q.split(/\s+/).every(term => hay.includes(term));
+};
+const visible = i => (!tagFilter || i.tags.some(t => t.name === tagFilter)) && matchesSearch(i);
 
 // Optional explanation typed in the drawer; rides on the next change's
 // timeline entry, then clears.
@@ -344,6 +352,15 @@ document.getElementById('d-note-form').onsubmit = async e => {
   if (input.value.trim()) { await api('POST', `/api/items/${openItemId}/notes`, { text: input.value }); input.value = ''; refresh(); }
 };
 document.querySelectorAll('#views button').forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
+// Bound once here, not in render(): render() runs on every keystroke. Text
+// typed before the first load is applied by the render that follows it.
+const searchInput = document.getElementById('search');
+if (searchInput) {
+  searchInput.addEventListener('input', () => {
+    searchQuery = searchInput.value;
+    if (state) render();
+  });
+}
 document.getElementById('ask-Muse').onclick = async e => {
   const btn = e.currentTarget;
   const ok = await copyPrompt(askPrompt());
