@@ -42,7 +42,7 @@ Read it left to right: **you say what changed, Muse does the legwork
 everywhere it needs doing, writes down what changed and why, and reports
 back.** You never fill in a form or maintain the board by hand. The board
 is where you both meet — Muse keeps it current, you glance at it, and
-one tap on [**Ask Muse**](README.md#features) turns any item back into a conversation.
+one tap on [**Ask Muse**](README.md#features-) turns any item back into a conversation.
 
 Behind the scenes, once a day Muse also re-reads your calendars, email,
 and goals and reconciles the board against them — your own placements,
