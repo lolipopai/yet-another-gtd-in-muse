@@ -24,6 +24,16 @@ loop is the product; the board is where you watch it happen. (Staged on
 the real board with demo data; the chat bubble and green highlight are
 added.)*
 
+## Installation
+
+Paste this into Muse:
+
+> Build me a Muse-Boosted GTD Space from
+> https://github.com/lolipopai/yet-another-gtd-in-muse — follow the
+> repo's BUILD.md.
+
+Want to click around first? [Live board preview](https://lolipopai.github.io/yet-another-gtd-in-muse/) — same UI, demo data, no agent loop.
+
 ## The board
 
 Six lists, nothing more:
@@ -90,25 +100,6 @@ model live in [METHOD.md](METHOD.md).*
 
 The board is the shared surface where the agent's bookkeeping and your
 judgment meet.
-
-## Installation
-
-Don't copy a spec by hand — point Muse at this repo. The repo ships a
-[`BUILD.md`](BUILD.md) written *for Muse*: it tells your agent to
-fetch the reference implementation, reproduce the schema, actions, and
-UI as a fullstack Space, seed the board with your real commitments (not
-demo data), set up the daily refresh, and verify the build before
-reporting done. All you paste into Muse is one line:
-
-> Build me a Muse-Boosted GTD Space from
-> https://github.com/lolipopai/yet-another-gtd-in-muse — follow the
-> repo's BUILD.md.
-
-Want to click around first? The
-**[live board preview](https://lolipopai.github.io/yet-another-gtd-in-muse/)**
-is a static build of the same UI with generic demo data, stored only in
-your browser — the board without the agent loop, which is the part you
-get when you build it with Muse.
 
 ## Where to run
 
