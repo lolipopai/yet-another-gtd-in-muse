@@ -4,3 +4,12 @@ node_modules/
 *.db-wal
 *.db-shm
 .DS_Store
+
+# Private migration outputs (reports, backups, exports) belong outside the repo;
+# these rules are a safety net only.
+dry-run-report*.json
+*-report.json
+backups/
+muse-export*
+*.snapshot.json
+__pycache__/
