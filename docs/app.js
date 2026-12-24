@@ -511,9 +511,7 @@ function projectSection(title, projects, sectionKey, defaultCollapsed, extraColu
 function render() {
   document.getElementById('counts').textContent =
     `${state.counts.open} open · ${state.counts.done} done · ${state.counts.archived} archived`;
-  const searchInput = document.getElementById('search');
-if (searchInput) searchInput.addEventListener('input', () => { searchQuery = searchInput.value; render(); });
-document.querySelectorAll('#views button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  document.querySelectorAll('#views button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
 
   const tf = document.getElementById('tag-filters');
   tf.innerHTML = '';
@@ -645,6 +643,15 @@ document.getElementById('d-note-form').onsubmit = async e => {
   if (input.value.trim()) { await api('POST', `/api/items/${openItemId}/notes`, { text: input.value }); input.value = ''; refresh(); }
 };
 document.querySelectorAll('#views button').forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
+// Bound once here, not in render(): render() runs on every keystroke. Text
+// typed before the first load is applied by the render that follows it.
+const searchInput = document.getElementById('search');
+if (searchInput) {
+  searchInput.addEventListener('input', () => {
+    searchQuery = searchInput.value;
+    if (state) render();
+  });
+}
 document.getElementById('add-item').onsubmit = async e => {
   e.preventDefault();
   const f = new FormData(e.target);

@@ -14,8 +14,16 @@ async function boot(dir, fetchState, onRequest = () => {}) {
   if (fetchState) {
     window.fetch = async (url, opts) => (onRequest(url, opts), { ok: true, json: async () => (url.endsWith('/timeline') ? [] : structuredClone(fetchState)) });
   }
-  // Expose the store/render hooks the tests drive directly.
-  window.eval(`${read(dir, 'app.js')}\n;window.app = { refresh, getState: () => state,
+  // Count listeners bound to the search box, from before the script runs.
+  const searchBox = window.document.getElementById('search');
+  const bind = searchBox.addEventListener;
+  let searchListeners = 0;
+  searchBox.addEventListener = function (...args) { searchListeners++; return bind.apply(this, args); };
+  // Expose the store/render hooks the tests drive directly, and count renders.
+  window.eval(`${read(dir, 'app.js')}\n;let renders = 0;
+    const realRender = render;
+    render = () => { renders++; realRender(); };
+    window.app = { refresh, renders: () => renders, getState: () => state,
     store: typeof updateProject === 'function' ? { createItem, updateItem, getTimeline, tieAll: () => db.items.forEach(i => { i.sort_order = 1; }) } : null };`);
   await settle();
   const $ = sel => window.document.querySelector(sel);
@@ -26,6 +34,13 @@ async function boot(dir, fetchState, onRequest = () => {}) {
     // Headlines of the cards under a group's header.
     cards: key => [...$(`[data-group="${key}"]`).closest('section').querySelectorAll('.card .headline')]
       .map(e => e.textContent),
+    // Every headline on the board, in order.
+    board: () => [...window.document.querySelectorAll('#board .card .headline')].map(e => e.textContent),
+    search: text => {
+      searchBox.value = text;
+      searchBox.dispatchEvent(new window.Event('input', { bubbles: true }));
+    },
+    searchListeners: () => searchListeners,
   };
 }
 const settle = () => new Promise(r => setTimeout(r, 10));
@@ -194,4 +209,73 @@ test('the add form keeps its area on re-render, and works with no areas', async 
   ui.$('#add-item').dispatchEvent(new ui.window.Event('submit', { cancelable: true }));
   await settle();
   assert.strictEqual(bodies[0].area_id, null);
+});
+
+test('search matches items containing every word, in any order or field', async () => {
+  const { uis } = await bootBoth();
+  for (const ui of uis) {
+    ui.search('kitchen');
+    assert.deepStrictEqual(ui.board(), ['Measure kitchen cabinets']);
+    ui.search('  cabinets   measure ');
+    assert.deepStrictEqual(ui.board(), ['Measure kitchen cabinets']);
+    ui.search('kitchen errands'); // headline word + tag
+    assert.deepStrictEqual(ui.board(), ['Measure kitchen cabinets']);
+    ui.search('kitchen faucet'); // each word matches, but no item has both
+    assert.deepStrictEqual(ui.board(), []);
+  }
+});
+
+test('search ignores case', async () => {
+  const { uis } = await bootBoth();
+  for (const ui of uis) {
+    for (const q of ['spanish', 'SPANISH', 'sPaNiSh']) {
+      ui.search(q);
+      assert.deepStrictEqual(ui.board(), ['Practice Spanish 15 minutes'], q);
+    }
+  }
+});
+
+test('search and the tag filter narrow the board together', async () => {
+  const { uis } = await bootBoth();
+  for (const ui of uis) {
+    const tag = name => [...ui.window.document.querySelectorAll('#tag-filters .chip')]
+      .find(c => c.textContent === name);
+    ui.search('re');
+    assert.ok(ui.board().includes('Prepare quarterly report draft')); // no errands tag
+    tag('errands').click();
+    assert.deepStrictEqual(ui.board().sort(), ['Measure kitchen cabinets', 'Renew library card']);
+    ui.search('');
+    assert.deepStrictEqual(ui.board().sort(),
+      ['Fix leaky faucet', 'Measure kitchen cabinets', 'Renew library card']);
+    ui.search('faucet');
+    tag('errands').click(); // tag off, search still applies
+    assert.deepStrictEqual(ui.board(), ['Fix leaky faucet']);
+  }
+});
+
+test('clearing the search restores the full board', async () => {
+  const { uis } = await bootBoth();
+  for (const ui of uis) {
+    const full = ui.board();
+    assert.strictEqual(full.length, ui.app.getState().items.length);
+    ui.search('faucet');
+    assert.strictEqual(ui.board().length, 1);
+    ui.search('');
+    assert.deepStrictEqual(ui.board(), full);
+  }
+});
+
+test('typing renders once per keystroke and never re-binds the search box', async () => {
+  const { uis } = await bootBoth();
+  for (const ui of uis) {
+    assert.strictEqual(ui.searchListeners(), 1);
+    const before = ui.app.renders();
+    const word = 'faucet';
+    for (let n = 1; n <= word.length; n++) {
+      ui.search(word.slice(0, n));
+      assert.strictEqual(ui.app.renders() - before, n);
+    }
+    assert.strictEqual(ui.searchListeners(), 1);
+    assert.deepStrictEqual(ui.board(), ['Fix leaky faucet']);
+  }
 });
