@@ -20,14 +20,18 @@ nav button.active { background-color:var(--accent); color:#fff; border-color:var
 #add-item input { flex:1; min-width:0; }
 #add-bar #add-close { margin-left:auto; }
 #add-status { flex-basis:100%; color:var(--muted); overflow-wrap:anywhere; }
-#add-status:empty { display:none; }
+/* Takes no space while empty, but stays exposed so screen readers announce it. */
+#add-status:empty { position:absolute; }
 @media (max-width:640px) {
   #add-bar form { flex:1 1 100%; flex-wrap:wrap; }
   #add-bar form input { flex:1 1 100%; }
   #add-bar form select { flex:1; min-width:0; }
   #add-bar #add-project input { flex:1; min-width:0; }
-  /* iOS Safari zooms the page when a field under 16px takes focus. */
-  #add-bar input, #add-bar select { font-size:16px; }
+}
+/* iOS Safari zooms the page when a field under 16px takes focus. Landscape
+   phones and iPads are wider than 640px, so match touch screens too. */
+@media (max-width:640px), (pointer:coarse) {
+  #search, #add-bar input, #add-bar select { font-size:16px; }
 }
 input, select, textarea { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:#fff; }
 .chip { display:inline-block; padding:2px 8px; border-radius:999px; background:#eef2ff; color:#3730a3; font-size:11px; margin-right:4px; cursor:pointer; }

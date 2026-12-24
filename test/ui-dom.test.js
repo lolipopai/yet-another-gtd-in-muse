@@ -410,6 +410,7 @@ test('+ Add opens the panel on the headline; Close, Escape, and + Add close it',
     }
     toggle.click();
     ui.key(headline, 'Escape', { isComposing: true }); // cancels the IME only
+    ui.key(headline, 'Escape', { keyCode: 229 }); // the same, as Safari sends it
     assert.strictEqual(ui.addOpen(), true);
     ui.view('areas'); // re-rendering leaves the panel and draft alone
     assert.strictEqual(ui.addOpen(), true);
@@ -491,5 +492,47 @@ test('opening and closing the Add panel never renders or adds listeners', async 
     ui.view('gtd');
     assert.strictEqual(ui.app.renders(), renders + 2);
     assert.strictEqual(ui.addListeners(), listeners);
+  }
+});
+
+test('a slow add posts once and spares a draft typed meanwhile', async () => {
+  const demo = await boot('docs');
+  const ui = await boot('public', demo.app.getState());
+  const load = ui.window.fetch;
+  let posts = 0;
+  let finish;
+  ui.window.fetch = (url, opts = {}) => {
+    if (opts.method !== 'POST') return load(url, opts);
+    posts++;
+    return new Promise(resolve => { finish = ok => resolve({ ok, json: async () => (ok ? {} : { error: 'nope' }) }); });
+  };
+  const submit = form => ui.$(form).onsubmit(new ui.window.Event('submit', { cancelable: true }));
+  ui.$('#add-toggle').click();
+  for (const [form, field, done] of [
+    ['#add-item', 'headline', 'Added “First” to Inbox'],
+    ['#add-project', 'name', 'Added project “First”'],
+  ]) {
+    const input = ui.$(`${form} [name="${field}"]`);
+    posts = 0;
+    input.value = 'First';
+    const first = submit(form);
+    await submit(form); // a second Enter while the first is still in flight
+    assert.strictEqual(posts, 1);
+    input.value = 'Next draft';
+    finish(true);
+    await first;
+    assert.strictEqual(input.value, 'Next draft');
+    assert.strictEqual(ui.$('#add-status').textContent, done);
+    // A failure clears the earlier confirmation, and does not lock the form.
+    const failed = submit(form);
+    assert.strictEqual(ui.$('#add-status').textContent, '');
+    finish(false);
+    await assert.rejects(failed, /nope/);
+    assert.strictEqual(input.value, 'Next draft');
+    const retry = submit(form);
+    assert.strictEqual(posts, 3);
+    finish(true);
+    await retry;
+    assert.strictEqual(input.value, '');
   }
 });

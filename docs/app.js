@@ -679,27 +679,30 @@ addToggle.addEventListener('click', () => setAddOpen(addBar.hidden));
 document.getElementById('add-close').addEventListener('click', () => setAddOpen(false));
 [addToggle, addBar].forEach(el => el.addEventListener('keydown', e => {
   // While composing (e.g. Chinese or Japanese input), Escape belongs to the IME.
-  if (e.key === 'Escape' && !e.isComposing && !addBar.hidden) setAddOpen(false);
+  // Safari can end composition before the keydown; keyCode 229 still marks it.
+  if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229 && !addBar.hidden) setAddOpen(false);
 }));
-addItemForm.onsubmit = async e => {
-  e.preventDefault();
-  const f = new FormData(addItemForm);
-  // Before the request: iOS only keeps the keyboard up for focus set in the tap.
-  addItemForm.elements.headline.focus();
-  await api('POST', '/api/items', { headline: f.get('headline'), area_id: f.get('area_id') ? +f.get('area_id') : null, gtd_list: f.get('gtd_list') });
-  addItemForm.reset();
-  addStatus.textContent = `Added “${f.get('headline').trim()}” to ${labels()[f.get('gtd_list')]}`;
-  refresh();
-};
-addProjectForm.onsubmit = async e => {
-  e.preventDefault();
-  const f = new FormData(addProjectForm);
-  addProjectForm.elements.name.focus();
-  await api('POST', '/api/projects', { name: f.get('name') });
-  addProjectForm.reset();
-  addStatus.textContent = `Added project “${f.get('name').trim()}”`;
-  refresh();
-};
+// One add at a time per form, so a second Enter on a slow connection can't
+// post a duplicate. A draft typed while the request runs is not wiped.
+function bindAdd(form, field, send) {
+  let busy = false;
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (busy) return;
+    busy = true;
+    addStatus.textContent = ''; // or a failure would sit beside the last "Added"
+    const f = new FormData(form);
+    const input = form.elements[field];
+    // Before the request: iOS only keeps the keyboard up for focus set in the tap.
+    input.focus();
+    try { await send(f); } finally { busy = false; }
+    if (input.value === f.get(field)) form.reset();
+    addStatus.textContent = `Added ${form === addProjectForm ? 'project ' : ''}“${f.get(field).trim()}”${f.has('gtd_list') ? ` to ${labels()[f.get('gtd_list')]}` : ''}`;
+    refresh();
+  };
+}
+bindAdd(addItemForm, 'headline', f => api('POST', '/api/items', { headline: f.get('headline'), area_id: f.get('area_id') ? +f.get('area_id') : null, gtd_list: f.get('gtd_list') }));
+bindAdd(addProjectForm, 'name', f => api('POST', '/api/projects', { name: f.get('name') }));
 
 
 document.getElementById('reset-demo').onclick = () => {
