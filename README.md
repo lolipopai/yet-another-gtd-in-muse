@@ -24,30 +24,15 @@ loop is the product; the board is where you watch it happen. (Staged on
 the real board with demo data; the chat bubble and green highlight are
 added.)*
 
-## Why it works
+## Installation
 
-1. **The agent maintains it, not you.** Capturing, filing, reviewing,
-   closing — the upkeep that kills every GTD system — is the agent's job.
-   It re-reads your calendar, email, and goals daily. The aim is a board
-   that stays true without a weekly review just to trust it again.
-2. **Worry-free by design.** Finished items are closed for you, with the
-   reason logged. A passed date alone never closes an item: if something
-   can still be done, the agent raises it with you; if the event is
-   simply over, it is archived with the reason. The goal is that only a
-   handful of real decisions wait for you — needs-you is a budget to
-   stay under, not a headline number.
-3. **You steer in plain language.** "Move that to Sent", "close the
-   dentist item — booked". No forms, no manual sorting, no dragging
-   cards. The agent places new and woken items by due date and
-   importance and leaves your existing order alone; you only judge.
-4. **Nothing is lost, everything is auditable.** Two rules are in the
-   code: nothing can be deleted, and a refresh cannot reopen what is
-   closed. The rest — including "your placements win" — are instructions
-   the agent follows. Every change lands on the item's timeline with its
-   reason, so you can ask "why is this here?" and get an answer.
-5. **Explicit now, portable next.** The rules are public and the six
-   lists are yours to read and edit. The data still lives inside Muse;
-   making it readable by another vendor's agent is next.
+Paste this into Muse:
+
+> Build me a Muse-Boosted GTD Space from
+> https://github.com/lolipopai/yet-another-gtd-in-muse — follow the
+> repo's BUILD.md.
+
+Want to click around first? [Live board preview](https://lolipopai.github.io/yet-another-gtd-in-muse/) — same UI, demo data, no agent loop.
 
 ## The board
 
@@ -66,49 +51,55 @@ Worry-free, or it isn't working.
 its reason in a single list. No separate notes to reconcile against a
 separate history.*
 
-## Installation
+## Features
 
-Don't copy a spec by hand — point Muse at this repo. The repo ships a
-[`BUILD.md`](BUILD.md) written *for Muse*: it tells your agent to
-fetch the reference implementation, reproduce the schema, actions, and
-UI as a fullstack Space, seed the board with your real commitments (not
-demo data), set up the daily refresh, and verify the build before
-reporting done. All you paste into Muse is one line:
+| Function | What you get |
+|---|---|
+| Six GTD lists | Inbox → Doing → Sent (Waiting For) → Delayed → Done → Archive; display names renameable |
+| Daily auto refresh | Muse re-reads calendar, email, and goals, reconciles the board, logs every change with its reason |
+| Item timeline | Every change on the item itself, append-only — ask "why is this here?" and get an answer |
+| Search + tag filter | One box matches headline, detail, tags, Area, and Project; one-click tag filtering |
+| Collapsible + Add | Add an item directly on the board; drafts survive folding, duplicates are blocked |
+| Ask Muse buttons | Global per-tab and per-item buttons copy a context-ready prompt into chat |
+| Foldable groups | GTD lists, Areas, and Projects fold down; Done projects start folded away |
+| Areas + Projects views | Same items grouped by life area or by multi-action project; Projects split Ongoing from Done & archived |
+| Dates + move controls | Items carry dates; reorder, switch list/area, Mark done / Archive / Reopen on the board, each change logged |
+| Plain-language steering | In Muse chat: "Move that to Sent", "close the dentist item — booked", "what's actually on my plate this week?" — no forms, no manual sorting |
 
-> Build me a Muse-Boosted GTD Space from
-> https://github.com/lolipopai/yet-another-gtd-in-muse — follow the
-> repo's BUILD.md.
+![The daily refresh: sources, agent re-reads, reconcile, board](docs/readme-refresh.png)
 
-Want to click around first? The
-**[live board preview](https://lolipopai.github.io/yet-another-gtd-in-muse/)**
-is a static build of the same UI with generic demo data, stored only in
-your browser — the board without the agent loop, which is the part you
-get when you build it with Muse.
+*Daily refresh: Muse re-reads your sources, reconciles the board, and
+logs every change with its reason. The rules, actions API, and data
+model live in [METHOD.md](METHOD.md).*
 
-## Usage
+## Why it works
 
-Daily use happens in Muse chat; the board is where you watch it.
+1. **The agent maintains it, not you.** An agent that already reads your
+   calendar and mail can carry the capture-and-review load: it notices
+   the moved appointment, the unanswered email, the deadline creeping up,
+   and keeps the board honest. The aim is a board that stays true without
+   a weekly review just to trust it again.
+2. **Worry-free by design.** Finished items are closed for you, with the
+   reason logged. A passed date alone never closes an item: if something
+   can still be done, the agent raises it with you; if the event is
+   simply over, it is archived with the reason. The goal is that only a
+   handful of real decisions wait for you — needs-you is a budget to
+   stay under, not a headline number.
+3. **You steer in plain language.** "Move that to Sent", "close the
+   dentist item — booked". No forms, no manual sorting, no dragging
+   cards. The agent places new and woken items by due date and
+   importance and leaves your existing order alone; you only judge.
+4. **Nothing is lost, everything is auditable.** Two rules are in the
+   code: nothing can be deleted, and a refresh cannot reopen what is
+   closed. The rest — including "your placements win" — are instructions
+   the agent follows. Every change lands on the item's timeline with its
+   reason, so you can ask "why is this here?" and get an answer.
+5. **Explicit, and yours.** The rules are public and the six lists are
+   yours to read and edit. The data lives inside Muse — that is the
+   scope of this project.
 
-**Steer in Muse chat.** Updates are plain language: "move that to Sent",
-"the dentist moved to next Thursday", "add a note that the vendor
-replied", "close the dentist item — booked", "what's actually on my
-plate this week?"
-
-**Browse and capture on the board.** The search box matches headline,
-detail, tags, Area, and Project; a tag filter is one click; and the
-collapsible `+ Add` panel is there when you want to add an item
-directly.
-
-**Ask Muse buttons.** Next to the tab bar, a global **Ask Muse** button
-names the open tab — **Ask Muse — GTD lists**, **Ask Muse — Areas**, or
-**Ask Muse — Projects** — and copies a context-ready prompt, including
-any active tag filter. In the Muse Space build, each item's detail view
-has its own **Ask Muse** button for one entry. Paste into Muse chat and
-finish the sentence.
-
-**Hands-off daily refresh.** Once a day Muse re-reads your calendar,
-email, and goals, reconciles changes with reasons logged, and leaves
-your placements and closed items untouched.
+The board is the shared surface where the agent's bookkeeping and your
+judgment meet.
 
 ## Where to run
 
@@ -123,18 +114,10 @@ Other agents that can build from a spec and run scheduled tasks should be
 able to follow the same pattern, but only these two setups have been
 tested end to end.
 
-## How it works
-
-![The daily refresh: sources, agent re-reads, reconcile, board](docs/readme-refresh.png)
-
-That is the whole method in two pictures — who does what (top), and how
-the board is kept current (above). The rules behind them, the
-actions API, and the data model live in **[METHOD.md](METHOD.md)**.
-
 ## Go deeper
 
 - **[METHOD.md](METHOD.md)** — how the collaboration flows, the
-  worry-free rules, the actions API, features, self-hosting quick
+  worry-free rules, the actions API, self-hosting quick
   start, and the data model.
 - **[BUILD.md](BUILD.md)** — the build spec your Muse follows.
 - **[BUILD-GROK.md](BUILD-GROK.md)** — the changes to that spec for Grok.
