@@ -40,6 +40,15 @@ The board lives in a **Muse Space** — a small live app inside Muse, no separat
 
 Want to click around first? [Live board preview](https://lolipopai.github.io/yet-another-gtd-in-muse/) — the board UI with demo data, no agent loop and no per-item Ask Muse (that button is in the Muse Space build).
 
+## Four ways to use it 🎛️
+
+| Mode | How |
+|---|---|
+| 🖱️ **In the Space** | Operate the board directly: move, check off, search, + Add, open an item timeline |
+| 💬 **Ask Muse button** | Tap it, paste into chat, finish the sentence — the prompt already names the exact item and its state |
+| 🗣️ **Just say it in chat** | "Close the dentist item — booked." Muse finds the item by name and asks if it is ambiguous; fastest when the name is unique |
+| 🔄 **Background refresh** | Once a day Muse reconciles calendar, email, and goals against the board, logging every change with its reason |
+
 ## The board 📋
 
 Six lists, nothing more:
@@ -77,15 +86,6 @@ separate history.*
 *Daily refresh: Muse re-reads your sources, reconciles the board, and
 logs every change with its reason. The rules, actions API, and data
 model live in [METHOD.md](METHOD.md).*
-
-## Four ways to use it 🎛️
-
-| Mode | How |
-|---|---|
-| 🖱️ **In the Space** | Operate the board directly: move, check off, search, + Add, open an item timeline |
-| 💬 **Ask Muse button** | Tap it, paste into chat, finish the sentence — the prompt already names the exact item and its state |
-| 🗣️ **Just say it in chat** | "Close the dentist item — booked." Muse finds the item by name and asks if it is ambiguous; fastest when the name is unique |
-| 🔄 **Background refresh** | Once a day Muse reconciles calendar, email, and goals against the board, logging every change with its reason |
 
 ## Why it works 💡
 
