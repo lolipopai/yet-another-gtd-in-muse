@@ -32,7 +32,7 @@ Paste this into Muse:
 > https://github.com/lolipopai/yet-another-gtd-in-muse — follow the
 > repo's BUILD.md.
 
-The board lives in a **Muse Space** — a small live app inside Muse, no separate install. When Muse finishes building it, the board appears in your sidebar (and in your Library); daily use still happens in chat, and the board is where you watch it.
+The board lives in a **Muse Space** — a small live app inside Muse, no separate install. When Muse finishes building it, the board appears in your sidebar (and in your Library) — and it comes pre-filled: Muse seeds it with your existing commitments from the calendar, email threads waiting on a reply, and tracked goals it already has access to, triaged into the six lists. Your real items, classified, not demo data. Daily use still happens in chat, and the board is where you watch it.
 
 ![Schematic: the GTD board in Muse's sidebar, opening into the live Space](docs/readme-space.png)
 
