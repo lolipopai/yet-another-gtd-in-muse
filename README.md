@@ -24,9 +24,9 @@ loop is the product; the board is where you watch it happen. (Staged on
 the real board with demo data; the chat bubble and green highlight are
 added.)*
 
-## Installation
+## Installation 🚀
 
-Paste this into Muse:
+Paste this into Muse 👇
 
 > Build me a Muse-Boosted GTD Space from
 > https://github.com/lolipopai/yet-another-gtd-in-muse — follow the
@@ -40,7 +40,7 @@ The board lives in a **Muse Space** — a small live app inside Muse, no separat
 
 Want to click around first? [Live board preview](https://lolipopai.github.io/yet-another-gtd-in-muse/) — the board UI with demo data, no agent loop and no per-item Ask Muse (that button is in the Muse Space build).
 
-## The board
+## The board 📋
 
 Six lists, nothing more:
 
@@ -57,20 +57,20 @@ Worry-free, or it isn't working.
 its reason in a single list. No separate notes to reconcile against a
 separate history.*
 
-## Features
+## Features ✨
 
 | Function | What you get |
 |---|---|
-| Six GTD lists | Inbox → Doing → Sent (Waiting For) → Delayed → Done → Archive; display names renameable |
-| Daily auto refresh | Muse re-reads calendar, email, and goals, reconciles the board, logs every change with its reason |
-| Item timeline | Every change on the item itself, append-only — ask "why is this here?" and get an answer |
-| Search + tag filter | One box matches headline, detail, tags, Area, and Project; one-click tag filtering |
-| Collapsible + Add | Add an item directly on the board; drafts survive folding, duplicates are blocked |
-| Ask Muse buttons | Global per-tab button copies a context-ready prompt into chat; per-item button in the Muse Space build |
-| Foldable groups | GTD lists, Areas, and Projects fold down; Done projects start folded away |
-| Areas + Projects views | Same items grouped by life area or by multi-action project; Projects split Ongoing from Done & archived |
-| Dates + move controls | Items carry dates; reorder, switch list/area, Mark done / Archive / Reopen on the board, each change logged |
-| Plain-language steering | In Muse chat: "Move that to Sent", "close the dentist item — booked", "what's actually on my plate this week?" — no forms, no manual sorting |
+| 🗂️ Six GTD lists | Inbox → Doing → Sent (Waiting For) → Delayed → Done → Archive; display names renameable |
+| 🔄 Daily auto refresh | Muse re-reads calendar, email, and goals, reconciles the board, logs every change with its reason |
+| 🕘 Item timeline | Every change on the item itself, append-only — ask "why is this here?" and get an answer |
+| 🔍 Search + tag filter | One box matches headline, detail, tags, Area, and Project; one-click tag filtering |
+| ➕ Collapsible + Add | Add an item directly on the board; drafts survive folding, duplicates are blocked |
+| 💬 Ask Muse buttons | Global per-tab button copies a context-ready prompt into chat; per-item button in the Muse Space build |
+| 📂 Foldable groups | GTD lists, Areas, and Projects fold down; Done projects start folded away |
+| 🧭 Areas + Projects views | Same items grouped by life area or by multi-action project; Projects split Ongoing from Done & archived |
+| 📅 Dates + move controls | Items carry dates; reorder, switch list/area, Mark done / Archive / Reopen on the board, each change logged |
+| 🗣️ Plain-language steering | In Muse chat: "Move that to Sent", "close the dentist item — booked", "what's actually on my plate this week?" — no forms, no manual sorting |
 
 ![The daily refresh: sources, agent re-reads, reconcile, board](docs/readme-refresh.png)
 
@@ -78,7 +78,7 @@ separate history.*
 logs every change with its reason. The rules, actions API, and data
 model live in [METHOD.md](METHOD.md).*
 
-## Why it works
+## Why it works 💡
 
 1. **The agent maintains it, not you.** An agent that already reads your
    calendar and mail can carry the capture-and-review load: it notices
@@ -107,20 +107,20 @@ model live in [METHOD.md](METHOD.md).*
 The board is the shared surface where the agent's bookkeeping and your
 judgment meet.
 
-## Where to run
+## Where to run 🖥️
 
 Muse is the default, and what the rest of this README describes.
 
 | Where | What it runs on | How to start |
 | --- | --- | --- |
-| **Muse** (default, reference implementation) | Node + SQLite, the code in this repo. It also runs directly on your machine with `npm start` ([quick start](METHOD.md#quick-start)), without the agent loop | Paste the line from [Installation](#installation) into Muse; it builds your Space from [`BUILD.md`](BUILD.md) |
+| **Muse** (default, reference implementation) | Node + SQLite, the code in this repo. It also runs directly on your machine with `npm start` ([quick start](METHOD.md#quick-start)), without the agent loop | Paste the line from [Installation](#installation-) into Muse; it builds your Space from [`BUILD.md`](BUILD.md) |
 | **Grok Bot + Grok Build** (tested) | Hosted Postgres, private Grok sign-in, and a Grok Bot routine for the daily morning refresh | Give Grok Bot this repo, with [`BUILD.md`](BUILD.md) + [`BUILD-GROK.md`](BUILD-GROK.md); [the prompt is ready to paste](BUILD-GROK.md#1-quickstart-one-prompt) |
 
 Other agents that can build from a spec and run scheduled tasks should be
 able to follow the same pattern, but only these two setups have been
 tested end to end.
 
-## Go deeper
+## Go deeper 📚
 
 - **[METHOD.md](METHOD.md)** — how the collaboration flows, the
   worry-free rules, the actions API, self-hosting quick
@@ -128,6 +128,6 @@ tested end to end.
 - **[BUILD.md](BUILD.md)** — the build spec your Muse follows.
 - **[BUILD-GROK.md](BUILD-GROK.md)** — the changes to that spec for Grok.
 
-## License
+## License ⚖️
 
 MIT. Do what you like with it.
