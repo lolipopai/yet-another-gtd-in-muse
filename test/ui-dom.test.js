@@ -22,6 +22,12 @@ async function boot(dir, fetchState, onRequest = () => {}) {
   const clearButton = window.document.getElementById('search-clear');
   let clearListeners = 0;
   clearButton.addEventListener = function (...args) { clearListeners++; return bind.apply(this, args); };
+  // Same for the Add panel's elements.
+  let addListeners = 0;
+  for (const id of ['add-toggle', 'add-bar', 'add-close', 'add-item', 'add-project']) {
+    const el = window.document.getElementById(id);
+    el.addEventListener = function (...args) { addListeners++; return bind.apply(this, args); };
+  }
   // Expose the store/render hooks the tests drive directly, and count renders.
   window.eval(`${read(dir, 'app.js')}\n;let renders = 0;
     const realRender = render;
@@ -45,6 +51,13 @@ async function boot(dir, fetchState, onRequest = () => {}) {
     },
     searchListeners: () => searchListeners,
     clearListeners: () => clearListeners,
+    addListeners: () => addListeners,
+    addOpen: () => {
+      const open = !$('#add-bar').hidden;
+      assert.strictEqual($('#add-toggle').getAttribute('aria-expanded'), String(open));
+      return open;
+    },
+    key: (el, key, opts = {}) => el.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, ...opts })),
   };
 }
 const settle = () => new Promise(r => setTimeout(r, 10));
@@ -354,4 +367,129 @@ test('search copes with items whose area or project is missing', async () => {
   assert.deepStrictEqual(ui.board().sort(), ['Orphan one', 'Orphan two']);
   ui.search('undefined');
   assert.deepStrictEqual(ui.board(), []);
+});
+
+test('the Add panel is hidden by default, by the stylesheet too', async () => {
+  const { uis } = await bootBoth();
+  for (const [n, ui] of uis.entries()) {
+    const { document } = ui.window;
+    const style = document.createElement('style');
+    style.textContent = read(['docs', 'public'][n], 'style.css');
+    document.head.appendChild(style);
+    const display = () => ui.window.getComputedStyle(ui.$('#add-bar')).display;
+    const toggle = ui.$('#add-toggle');
+    assert.strictEqual(toggle.textContent, '+ Add');
+    assert.strictEqual(toggle.getAttribute('aria-controls'), 'add-bar');
+    assert.strictEqual(ui.addOpen(), false);
+    assert.strictEqual(display(), 'none');
+    toggle.click();
+    assert.strictEqual(display(), 'flex');
+  }
+});
+
+test('+ Add opens the panel on the headline; Close, Escape, and + Add close it', async () => {
+  const { uis } = await bootBoth();
+  for (const ui of uis) {
+    const toggle = ui.$('#add-toggle');
+    const headline = ui.$('#add-item [name="headline"]');
+    const closers = [
+      () => ui.$('#add-close').click(),
+      () => ui.key(headline, 'Escape'),
+      () => ui.key(toggle, 'Escape'),
+      () => toggle.click(),
+    ];
+    for (const close of closers) {
+      toggle.click();
+      assert.strictEqual(ui.addOpen(), true);
+      assert.strictEqual(ui.window.document.activeElement, headline);
+      headline.value = 'half-typed';
+      close();
+      assert.strictEqual(ui.addOpen(), false);
+      assert.strictEqual(ui.window.document.activeElement, toggle);
+      assert.strictEqual(headline.value, 'half-typed'); // draft survives
+    }
+    toggle.click();
+    ui.key(headline, 'Escape', { isComposing: true }); // cancels the IME only
+    assert.strictEqual(ui.addOpen(), true);
+    ui.view('areas'); // re-rendering leaves the panel and draft alone
+    assert.strictEqual(ui.addOpen(), true);
+    assert.strictEqual(headline.value, 'half-typed');
+  }
+});
+
+test('adding posts once, confirms, and leaves the panel ready for the next', async () => {
+  const demo = await boot('docs');
+  const posts = [];
+  const server = await boot('public', JSON.parse(JSON.stringify(demo.app.getState())), (url, opts) => {
+    if (opts.method === 'POST') posts.push([url, JSON.parse(opts.body)]);
+  });
+  const area = demo.app.getState().areas[1].id;
+  for (const ui of [demo, server]) {
+    const headline = ui.$('#add-item [name="headline"]');
+    const project = ui.$('#add-project [name="name"]');
+    // Earlier open/close cycles must not multiply the submit.
+    for (let n = 0; n < 3; n++) { ui.$('#add-toggle').click(); ui.$('#add-close').click(); }
+    ui.$('#add-toggle').click();
+    for (const text of ['Buy stamps', 'Call the bank']) {
+      headline.value = text;
+      ui.$('#add-area').value = String(area);
+      ui.$('#add-gtd').value = 'doing';
+      ui.$('#add-item button').click();
+      await settle();
+      assert.strictEqual(ui.addOpen(), true);
+      assert.strictEqual(headline.value, '');
+      assert.strictEqual(ui.window.document.activeElement, headline);
+      assert.strictEqual(ui.$('#add-status').textContent, `Added “${text}” to Doing`);
+    }
+    project.value = 'Garden';
+    ui.$('#add-project button').click();
+    await settle();
+    assert.strictEqual(project.value, '');
+    assert.strictEqual(ui.$('#add-status').textContent, 'Added project “Garden”');
+    ui.$('#add-close').click();
+    assert.strictEqual(ui.$('#add-status').textContent, '');
+  }
+  // Copied, as jsdom's arrays are not Node's to a strict comparison.
+  const added = structuredClone(demo.app.getState().items).filter(i => ['Buy stamps', 'Call the bank'].includes(i.headline));
+  assert.deepStrictEqual(added.map(i => [i.area_id, i.gtd_list]), [[area, 'doing'], [area, 'doing']]);
+  assert.strictEqual(demo.app.getState().projects.filter(p => p.name === 'Garden').length, 1);
+  assert.deepStrictEqual(posts, [
+    ['/api/items', { headline: 'Buy stamps', area_id: area, gtd_list: 'doing' }],
+    ['/api/items', { headline: 'Call the bank', area_id: area, gtd_list: 'doing' }],
+    ['/api/projects', { name: 'Garden' }],
+  ]);
+});
+
+test('a failed add keeps the panel open and the draft in place', async () => {
+  const demo = await boot('docs');
+  const ui = await boot('public', demo.app.getState());
+  const headline = ui.$('#add-item [name="headline"]');
+  ui.$('#add-toggle').click();
+  headline.value = 'Keep me';
+  ui.window.fetch = async () => ({ ok: false, json: async () => ({ error: 'nope' }) });
+  // The app reports this through unhandledrejection, which jsdom leaves to Node.
+  await assert.rejects(ui.$('#add-item').onsubmit(new ui.window.Event('submit', { cancelable: true })), /nope/);
+  assert.strictEqual(ui.addOpen(), true);
+  assert.strictEqual(headline.value, 'Keep me');
+  assert.strictEqual(ui.$('#add-status').textContent, '');
+});
+
+test('opening and closing the Add panel never renders or adds listeners', async () => {
+  const { uis } = await bootBoth();
+  for (const ui of uis) {
+    const listeners = ui.addListeners();
+    const renders = ui.app.renders();
+    assert.strictEqual(listeners, 4); // toggle: click + keydown, panel: keydown, close: click
+    for (let n = 0; n < 5; n++) {
+      ui.$('#add-toggle').click();
+      assert.strictEqual(ui.addOpen(), true);
+      ui.key(ui.$('#add-bar'), 'Escape');
+      assert.strictEqual(ui.addOpen(), false);
+    }
+    assert.strictEqual(ui.app.renders(), renders);
+    ui.view('areas');
+    ui.view('gtd');
+    assert.strictEqual(ui.app.renders(), renders + 2);
+    assert.strictEqual(ui.addListeners(), listeners);
+  }
 });

@@ -27,26 +27,30 @@
     <input id="search" type="search" placeholder="Search items…" aria-label="Search items by headline, detail, tag, area, or project">
     <button id="search-clear" type="button" aria-label="Clear search" hidden>×</button>
   </span>
+  <button id="add-toggle" type="button" aria-expanded="false" aria-controls="add-bar"><span aria-hidden="true">+</span> Add</button>
+  <!-- Closed until "+ Add" is pressed, so the lists come first. Sits right
+       after its button so it opens beneath it and is next in tab order. -->
+  <div id="add-bar" role="group" aria-label="Add an item or project" hidden>
+    <form id="add-item">
+      <input name="headline" placeholder="New item…" aria-label="New item headline" autocomplete="off" required>
+      <select name="area_id" id="add-area" aria-label="Area"></select>
+      <select name="gtd_list" id="add-gtd" aria-label="GTD list">
+        <option value="inbox">Inbox</option>
+        <option value="doing">Doing</option>
+        <option value="sent">Sent</option>
+        <option value="delayed">Delayed</option>
+      </select>
+      <button type="submit">Add item</button>
+    </form>
+    <form id="add-project">
+      <input name="name" placeholder="New project…" aria-label="New project name" autocomplete="off" required>
+      <button type="submit">Add project</button>
+    </form>
+    <button id="add-close" type="button">Close</button>
+    <span id="add-status" role="status"></span>
+  </div>
   <span>Filter by tag:</span>
   <span id="tag-filters"></span>
-</section>
-
-<section id="add-bar">
-  <form id="add-item">
-    <input name="headline" placeholder="New item…" required>
-    <select name="area_id" id="add-area"></select>
-    <select name="gtd_list" id="add-gtd">
-      <option value="inbox">Inbox</option>
-      <option value="doing">Doing</option>
-      <option value="sent">Sent</option>
-      <option value="delayed">Delayed</option>
-    </select>
-    <button type="submit">Add</button>
-  </form>
-  <form id="add-project">
-    <input name="name" placeholder="New project…" required>
-    <button type="submit">Add project</button>
-  </form>
 </section>
 
 <main id="board"></main>

@@ -376,17 +376,44 @@ document.getElementById('ask-Muse').onclick = async e => {
   btn.textContent = ok ? 'Copied — paste into chat' : 'Copy failed';
   setTimeout(updateAskButton, 2000);
 };
-document.getElementById('add-item').onsubmit = async e => {
+// Add panel: closed by default, bound once here like the search box. Closing
+// only hides it, so a half-typed draft is still there when it reopens. It
+// stays open after an add, ready for the next one.
+const addToggle = document.getElementById('add-toggle');
+const addBar = document.getElementById('add-bar');
+const addStatus = document.getElementById('add-status');
+const addItemForm = document.getElementById('add-item');
+const addProjectForm = document.getElementById('add-project');
+function setAddOpen(open) {
+  addBar.hidden = !open;
+  addToggle.setAttribute('aria-expanded', String(open));
+  addStatus.textContent = '';
+  (open ? addItemForm.elements.headline : addToggle).focus();
+}
+addToggle.addEventListener('click', () => setAddOpen(addBar.hidden));
+document.getElementById('add-close').addEventListener('click', () => setAddOpen(false));
+[addToggle, addBar].forEach(el => el.addEventListener('keydown', e => {
+  // While composing (e.g. Chinese or Japanese input), Escape belongs to the IME.
+  if (e.key === 'Escape' && !e.isComposing && !addBar.hidden) setAddOpen(false);
+}));
+addItemForm.onsubmit = async e => {
   e.preventDefault();
-  const f = new FormData(e.target);
+  const f = new FormData(addItemForm);
+  // Before the request: iOS only keeps the keyboard up for focus set in the tap.
+  addItemForm.elements.headline.focus();
   await api('POST', '/api/items', { headline: f.get('headline'), area_id: f.get('area_id') ? +f.get('area_id') : null, gtd_list: f.get('gtd_list') });
-  e.target.reset(); refresh();
+  addItemForm.reset();
+  addStatus.textContent = `Added “${f.get('headline').trim()}” to ${labels()[f.get('gtd_list')]}`;
+  refresh();
 };
-document.getElementById('add-project').onsubmit = async e => {
+addProjectForm.onsubmit = async e => {
   e.preventDefault();
-  const f = new FormData(e.target);
+  const f = new FormData(addProjectForm);
+  addProjectForm.elements.name.focus();
   await api('POST', '/api/projects', { name: f.get('name') });
-  e.target.reset(); refresh();
+  addProjectForm.reset();
+  addStatus.textContent = `Added project “${f.get('name').trim()}”`;
+  refresh();
 };
 
 // A failed action must say so instead of looking like nothing happened.
