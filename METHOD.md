@@ -5,60 +5,6 @@ the rules that keep it worry-free, and the reference implementation
 details. For the short version and the one-line install, see the
 [README](README.md).
 
-## Built for Muse — your agent runs the dashboard with you
-
-Most task apps fail the same way: you stop updating them, they go stale, and
-you stop trusting them. Muse-Boosted GTD is designed around a different split of
-labor. **Muse maintains the board; you steer it in chat.**
-
-- **The agent tracks your commitments.** Muse watches the sources you
-  already live in — calendars, email, tracked goals — and keeps the board
-  reflecting reality: new items filed, dates corrected, finished work
-  closed out.
-- **You steer in plain language.** No forms, no drag-and-drop sessions. You
-  say what changed; the agent updates the calendar, the dash entry, and the
-  record — then confirms what it did.
-- **Every change carries its reason.** Each item has one timeline: what
-  changed, when, and the note explaining why, attached to the change itself.
-  It is an audit trail the agent writes as it works and you can read any
-  time — no separate notes to reconcile against a separate history.
-
-## Features
-
-- **Items** grouped two ways: by **Areas** (Personal, Work, Home, …) and by
-  **GTD lists** — Inbox, Doing, Sent, Delayed, Done, Archive.
-- **Renameable list labels**: the six lists (Inbox, Doing, Sent, Delayed,
-  Done, Archive) are stable keys; their display names are yours to change —
-  click the ✎ next to a group header in the GTD view, or
-  `PATCH /api/labels/:list`. Renaming touches one config row, never items.
-- **GTD lists lead**: the board opens on the GTD view — what needs doing
-  first, Areas second, Projects third.
-- **Collapsible groups everywhere**: tapping any group's header (chevron,
-  name, item count) — GTD list, area, or project — hides or shows its
-  items, so a long board folds down to what matters. Groups start
-  expanded, except the Done & archived projects section; each toggles on
-  its own, and the state is client-side only — nothing is saved.
-- **Projects**: outcomes that need multiple actions. Items link to a
-  project; the Projects view splits **Ongoing** from **Done & archived**,
-  which starts folded away so finished work doesn't compete for
-  attention. Its header counts any items still open inside.
-- **Tags**: multiple free-form tags per item, with one-click tag filtering.
-- **Search**: one box filters items live across every list and view by
-  headline, detail, tags, Area name, and Project name; combines with the
-  tag filter, and a × button clears it.
-- **One timeline per item**: every change — created, moved, date changed,
-  tags changed, project assigned, done / archived / reopened — is a
-  timestamped entry, and each change can carry a note explaining why. A
-  pure note is just an entry of its own. Notes are append-only, never
-  overwritten, so "what changed and why" is always one list to read.
-- **Dates**: items can carry a date; changing it logs a `date_changed`
-  entry with the old and new dates.
-- **Move controls**: reorder within a list (↑/↓), switch area or GTD list,
-  Mark done / Archive / Reopen — each with an optional note that attaches
-  to the change.
-- **Closed items are permanent**: Done and Archive items leave the open
-  counts and are never deleted by the app.
-
 ## How the collaboration flows
 
 ```mermaid

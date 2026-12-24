@@ -52,6 +52,8 @@ separate history.*
 | Collapsible + Add | Add an item directly on the board; drafts survive folding, duplicates are blocked |
 | Ask Muse buttons | Global per-tab and per-item buttons copy a context-ready prompt into chat |
 | Foldable groups | GTD lists, Areas, and Projects fold down; Done projects start folded away |
+| Areas + Projects views | Same items grouped by life area or by multi-action project; Projects split Ongoing from Done & archived |
+| Dates + move controls | Items carry dates; reorder, switch list/area, Mark done / Archive / Reopen on the board, each change logged |
 | Plain-language steering | "Move that to Sent", "close the dentist item — booked" — no forms, no manual sorting |
 
 ## Why it works
@@ -129,7 +131,7 @@ actions API, and the data model live in **[METHOD.md](METHOD.md)**.
 ## Go deeper
 
 - **[METHOD.md](METHOD.md)** — how the collaboration flows, the
-  worry-free rules, the actions API, features, self-hosting quick
+  worry-free rules, the actions API, self-hosting quick
   start, and the data model.
 - **[BUILD.md](BUILD.md)** — the build spec your Muse follows.
 - **[BUILD-GROK.md](BUILD-GROK.md)** — the changes to that spec for Grok.
