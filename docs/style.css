@@ -10,8 +10,29 @@ header h1 { font-size:20px; margin:0; }
    sets both background-color and color, never relying on the default. */
 nav button, button { -webkit-appearance:none; appearance:none; font:inherit; cursor:pointer; border:1px solid var(--line); background-color:var(--card); color:var(--ink); border-radius:8px; padding:6px 12px; }
 nav button.active { background-color:var(--accent); color:#fff; border-color:var(--accent); }
-#filters, #add-bar { padding:0 20px 10px; display:flex; gap:12px; flex-wrap:wrap; align-items:center; font-size:13px; }
+#filters { padding:0 20px 10px; display:flex; gap:12px; flex-wrap:wrap; align-items:center; font-size:13px; }
+#add-toggle, #add-bar button[type="submit"] { border-color:var(--accent); background-color:var(--accent); color:#fff; font-weight:600; }
+/* Add panel: a full-width row under "+ Add", hidden until asked for. */
+#add-bar { flex:1 0 100%; display:flex; gap:10px 20px; flex-wrap:wrap; align-items:center; padding:12px; background:var(--card); border:1px solid var(--line); border-radius:10px; }
+#add-bar[hidden] { display:none; } /* display:flex above would beat [hidden] */
 #add-bar form { display:flex; gap:6px; }
+#add-item { flex:1 1 420px; }
+#add-item input { flex:1; min-width:0; }
+#add-bar #add-close { margin-left:auto; }
+#add-status { flex-basis:100%; color:var(--muted); overflow-wrap:anywhere; }
+/* Takes no space while empty, but stays exposed so screen readers announce it. */
+#add-status:empty { position:absolute; }
+@media (max-width:640px) {
+  #add-bar form { flex:1 1 100%; flex-wrap:wrap; }
+  #add-bar form input { flex:1 1 100%; }
+  #add-bar form select { flex:1; min-width:0; }
+  #add-bar #add-project input { flex:1; min-width:0; }
+}
+/* iOS Safari zooms the page when a field under 16px takes focus. Landscape
+   phones and iPads are wider than 640px, so match touch screens too. */
+@media (max-width:640px), (pointer:coarse) {
+  #search, #add-bar input, #add-bar select { font-size:16px; }
+}
 input, select, textarea { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:#fff; }
 .chip { display:inline-block; padding:2px 8px; border-radius:999px; background:#eef2ff; color:#3730a3; font-size:11px; margin-right:4px; cursor:pointer; }
 .chip.active { background:var(--accent); color:#fff; }

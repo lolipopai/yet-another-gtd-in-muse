@@ -376,18 +376,48 @@ document.getElementById('ask-Muse').onclick = async e => {
   btn.textContent = ok ? 'Copied — paste into chat' : 'Copy failed';
   setTimeout(updateAskButton, 2000);
 };
-document.getElementById('add-item').onsubmit = async e => {
-  e.preventDefault();
-  const f = new FormData(e.target);
-  await api('POST', '/api/items', { headline: f.get('headline'), area_id: f.get('area_id') ? +f.get('area_id') : null, gtd_list: f.get('gtd_list') });
-  e.target.reset(); refresh();
-};
-document.getElementById('add-project').onsubmit = async e => {
-  e.preventDefault();
-  const f = new FormData(e.target);
-  await api('POST', '/api/projects', { name: f.get('name') });
-  e.target.reset(); refresh();
-};
+// Add panel: closed by default, bound once here like the search box. Closing
+// only hides it, so a half-typed draft is still there when it reopens. It
+// stays open after an add, ready for the next one.
+const addToggle = document.getElementById('add-toggle');
+const addBar = document.getElementById('add-bar');
+const addStatus = document.getElementById('add-status');
+const addItemForm = document.getElementById('add-item');
+const addProjectForm = document.getElementById('add-project');
+function setAddOpen(open) {
+  addBar.hidden = !open;
+  addToggle.setAttribute('aria-expanded', String(open));
+  addStatus.textContent = '';
+  (open ? addItemForm.elements.headline : addToggle).focus();
+}
+addToggle.addEventListener('click', () => setAddOpen(addBar.hidden));
+document.getElementById('add-close').addEventListener('click', () => setAddOpen(false));
+[addToggle, addBar].forEach(el => el.addEventListener('keydown', e => {
+  // While composing (e.g. Chinese or Japanese input), Escape belongs to the IME.
+  // Safari can end composition before the keydown; keyCode 229 still marks it.
+  if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229 && !addBar.hidden) setAddOpen(false);
+}));
+// One add at a time per form, so a second Enter on a slow connection can't
+// post a duplicate. A draft typed while the request runs is not wiped.
+function bindAdd(form, field, send) {
+  let busy = false;
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (busy) return;
+    busy = true;
+    addStatus.textContent = ''; // or a failure would sit beside the last "Added"
+    const f = new FormData(form);
+    const input = form.elements[field];
+    // Before the request: iOS only keeps the keyboard up for focus set in the tap.
+    input.focus();
+    try { await send(f); } finally { busy = false; }
+    if (input.value === f.get(field)) form.reset();
+    addStatus.textContent = `Added ${form === addProjectForm ? 'project ' : ''}“${f.get(field).trim()}”${f.has('gtd_list') ? ` to ${labels()[f.get('gtd_list')]}` : ''}`;
+    refresh();
+  };
+}
+bindAdd(addItemForm, 'headline', f => api('POST', '/api/items', { headline: f.get('headline'), area_id: f.get('area_id') ? +f.get('area_id') : null, gtd_list: f.get('gtd_list') }));
+bindAdd(addProjectForm, 'name', f => api('POST', '/api/projects', { name: f.get('name') }));
 
 // A failed action must say so instead of looking like nothing happened.
 window.addEventListener('unhandledrejection', e => alert(`That didn't work: ${e.reason?.message || e.reason}`));

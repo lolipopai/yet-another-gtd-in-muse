@@ -97,6 +97,13 @@ Reproduce `public/` behavior:
   board, and returns focus to the input. Bind search listeners once at
   startup, never inside the render function. Open items with no area
   appear under "No area" in the Areas view, so none is hidden.
+- **Adding is one tap away, never in the way**: the Add form is closed by
+  default so the lists lead the page. A **+ Add** button beside the search
+  box (`aria-expanded` / `aria-controls`) opens it as an inline panel right
+  below and focuses the headline. After an add it stays open, confirms what
+  was added, and is ready for the next one. **Close**, Escape, or + Add
+  again hides it, keeps any draft, and returns focus to + Add. Bind its
+  listeners once at startup too.
 - **Buttons stay readable on iOS Safari**: every button sets an explicit
   background and text color (plus `appearance: none`), so labels are
   legible whether the device is in light or dark mode.
