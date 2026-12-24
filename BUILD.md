@@ -1,5 +1,7 @@
 # Build instructions for Muse
 
+> Hosting on Grok Build instead? Read this file together with [`BUILD-GROK.md`](BUILD-GROK.md).
+
 **You are Muse, and your user asked you to build this project as one of
 their Spaces. This file is your build spec. Follow it end to end.**
 
