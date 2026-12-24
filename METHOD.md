@@ -7,38 +7,9 @@ details. For the short version and the one-line install, see the
 
 ## How the collaboration flows
 
-```mermaid
-flowchart LR
-    U(["🧑 <b>You</b><br/>'The dentist moved<br/>to next Thursday'"])
-    M(["🤖 <b>Muse</b><br/>checks calendar, email,<br/>and the board"])
-    A["✅ <b>Work done</b><br/>calendar moved · email sent ·<br/>board updated"]
-    T["📝 <b>Logged</b><br/>what changed + why,<br/>in a single entry"]
-    C(["🤖 <b>Muse replies</b><br/>'Done — here's<br/>what changed'"])
-    D[("📋 <b>Your board</b><br/>always current")]
+![System architecture and trust-boundary diagram: calendar, email threads, and tracked goals pass an evidence boundary, where outside text is treated as evidence and never as commands, into the personal agent's daily refresh and on-demand Q&A, which write to a user-owned six-list GTD board with an append-only audit timeline; you can read, drag, and edit the board directly or steer it by chat](docs/gtd-architecture.png)
 
-    U ==>|"💬 one message"| M
-    M ==>|"⚙️ does the work"| A
-    A ==> T
-    T ==> C
-    C ==>|"🎛️ you stay in control"| U
-    T --> D
-    D -->|"🔘 Ask Muse button<br/>takes any item back into chat"| U
-
-    classDef you fill:#dbeafe,stroke:#3b82f6,stroke-width:2px,color:#1e3a5f
-    classDef agent fill:#ede9fe,stroke:#8b5cf6,stroke-width:2px,color:#3b2a63
-    classDef work fill:#dcfce7,stroke:#22c55e,stroke-width:2px,color:#14532d
-    classDef log fill:#fef3c7,stroke:#f59e0b,stroke-width:2px,color:#713f12
-    classDef board fill:#f1f5f9,stroke:#64748b,stroke-width:2px,color:#1e293b
-    class U you
-    class M,C agent
-    class A work
-    class T log
-    class D board
-    linkStyle 0,1,2,3,4 stroke:#8b5cf6,stroke-width:2.5px
-    linkStyle 5,6 stroke:#94a3b8,stroke-width:1.5px,stroke-dasharray:5 4
-```
-
-Read it left to right: **you say what changed, Muse does the legwork
+In chat: **you say what changed, Muse does the legwork
 everywhere it needs doing, writes down what changed and why, and reports
 back.** You never fill in a form or maintain the board by hand. The board
 is where you both meet — Muse keeps it current, you glance at it, and
@@ -50,40 +21,7 @@ notes, and closed items are always preserved, and a timeline entry is
 written only when something actually changed. So the board never quietly
 goes stale, even on days you say nothing.
 
-```mermaid
-flowchart LR
-    S["🗂️ <b>Your sources</b><br/>calendars · email · goals"]
-    R(["🤖 <b>Muse re-reads</b><br/>once a day"])
-    U["🔄 <b>Reconcile</b><br/>match items by source and headline,<br/>no duplicates"]
-    Q{"Did anything<br/>actually change?"}
-    Y["📝 <b>Update + log</b><br/>one timeline entry,<br/>with the reason"]
-    N["🤫 <b>Leave it alone</b><br/>no timeline noise"]
-    D[("📋 <b>Your board</b><br/>placements, notes &<br/>Done/Archive preserved")]
-
-    S ==> R
-    R ==> U
-    U ==> Q
-    Q ==>|"yes"| Y
-    Q -->|"no"| N
-    Y ==> D
-    N --> D
-    D -->|"tomorrow, again"| R
-
-    classDef src fill:#f1f5f9,stroke:#64748b,stroke-width:2px,color:#1e293b
-    classDef agent fill:#ede9fe,stroke:#8b5cf6,stroke-width:2px,color:#3b2a63
-    classDef work fill:#dcfce7,stroke:#22c55e,stroke-width:2px,color:#14532d
-    classDef log fill:#fef3c7,stroke:#f59e0b,stroke-width:2px,color:#713f12
-    classDef quiet fill:#f8fafc,stroke:#cbd5e1,stroke-width:2px,color:#475569
-    class S src
-    class R agent
-    class U work
-    class Q log
-    class Y log
-    class N quiet
-    class D src
-    linkStyle 0,1,2,3,5 stroke:#8b5cf6,stroke-width:2.5px
-    linkStyle 4,6,7 stroke:#94a3b8,stroke-width:1.5px,stroke-dasharray:5 4
-```
+![Sequence diagram with four lifelines, sources, personal agent, GTD board and timeline, and you, across three phases: the daily background refresh reads sources and reconciles the board, you drag an item yourself, and the next refresh sees your placement and does not move it](docs/gtd-sequence.png)
 
 The rule that keeps the audit trail meaningful: **silence means nothing
 changed.** If a refresh finds everything as it was, it writes nothing — so

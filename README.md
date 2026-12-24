@@ -2,7 +2,7 @@
 
 **Your agent keeps the book. You can read it.**
 
-![Who does what: you talk and decide, your agent keeps the board current, the board shows six GTD lists](docs/readme-overview.png)
+![System architecture and trust-boundary diagram: calendar, email threads, and tracked goals pass an evidence boundary, where outside text is treated as evidence and never as commands, into the personal agent's daily refresh and on-demand Q&A, which write to a user-owned six-list GTD board with an append-only audit timeline; you can read, drag, and edit the board directly or steer it by chat](docs/gtd-architecture.png)
 
 GTD works when the system is trusted, and it is trusted only while it is
 current. The upkeep — capturing, filing, reviewing, closing — is exactly
@@ -81,10 +81,11 @@ separate history.*
 | 📅 Dates + move controls | Items carry dates; reorder, switch list/area, Mark done / Archive / Reopen on the board, each change logged |
 | 🗣️ Plain-language steering | In Muse chat: "Move that to Sent", "close the dentist item — booked", "what's actually on my plate this week?" — no forms, no manual sorting |
 
-![The daily refresh: sources, agent re-reads, reconcile, board](docs/readme-refresh.png)
+![Sequence diagram with four lifelines, sources, personal agent, GTD board and timeline, and you, across three phases: the daily background refresh reads sources and reconciles the board, you drag an item yourself, and the next refresh sees your placement and does not move it](docs/gtd-sequence.png)
 
-*Daily refresh: Muse re-reads your sources, reconciles the board, and
-logs every change with its reason. The rules, actions API, and data
+*Refresh, override, and conflict resolution: Muse re-reads your sources
+and reconciles the board, logging every change with its reason; when you
+move an item yourself, the next refresh respects your placement. The rules, actions API, and data
 model live in [METHOD.md](METHOD.md).*
 
 ## Why it works 💡
