@@ -32,7 +32,11 @@ Paste this into Muse:
 > https://github.com/lolipopai/yet-another-gtd-in-muse — follow the
 > repo's BUILD.md.
 
-When Muse finishes, your board appears in Muse's sidebar (and in your Library) — open it there. Daily use still happens in chat; the board is where you watch it.
+The board lives in a **Muse Space** — a small live app inside Muse, no separate install. When Muse finishes building it, the board appears in your sidebar (and in your Library); daily use still happens in chat, and the board is where you watch it.
+
+![Schematic: the GTD board in Muse's sidebar, opening into the live Space](docs/readme-space.png)
+
+*Schematic, not a screenshot.*
 
 Want to click around first? [Live board preview](https://lolipopai.github.io/yet-another-gtd-in-muse/) — the board UI with demo data, no agent loop and no per-item Ask Muse (that button is in the Muse Space build).
 
