@@ -66,7 +66,7 @@ Worry-free, or it isn't working.
 its reason in a single list. No separate notes to reconcile against a
 separate history.*
 
-## Use it
+## Installation
 
 Don't copy a spec by hand — point Muse at this repo. The repo ships a
 [`BUILD.md`](BUILD.md) written *for Muse*: it tells your agent to
@@ -79,15 +79,36 @@ reporting done. All you paste into Muse is one line:
 > https://github.com/lolipopai/yet-another-gtd-in-muse — follow the
 > repo's BUILD.md.
 
-The board has a search box and tag filter, so any item is a few
-keystrokes away. Once built, updates are just conversation: "move that to Sent",
-"add a note that the vendor replied", "close the dentist item — booked".
-
 Want to click around first? The
 **[live board preview](https://lolipopai.github.io/yet-another-gtd-in-muse/)**
 is a static build of the same UI with generic demo data, stored only in
 your browser — the board without the agent loop, which is the part you
 get when you build it with Muse.
+
+## Usage
+
+Daily use happens in Muse chat; the board is where you watch it.
+
+**Steer in Muse chat.** Updates are plain language: "move that to Sent",
+"the dentist moved to next Thursday", "add a note that the vendor
+replied", "close the dentist item — booked", "what's actually on my
+plate this week?"
+
+**Browse and capture on the board.** The search box matches headline,
+detail, tags, Area, and Project; a tag filter is one click; and the
+collapsible `+ Add` panel is there when you want to add an item
+directly.
+
+**Ask Muse buttons.** Next to the tab bar, a global **Ask Muse** button
+names the open tab — **Ask Muse — GTD lists**, **Ask Muse — Areas**, or
+**Ask Muse — Projects** — and copies a context-ready prompt, including
+any active tag filter. In the Muse Space build, each item's detail view
+has its own **Ask Muse** button for one entry. Paste into Muse chat and
+finish the sentence.
+
+**Hands-off daily refresh.** Once a day Muse re-reads your calendar,
+email, and goals, reconciles changes with reasons logged, and leaves
+your placements and closed items untouched.
 
 ## Where to run
 
@@ -95,7 +116,7 @@ Muse is the default, and what the rest of this README describes.
 
 | Where | What it runs on | How to start |
 | --- | --- | --- |
-| **Muse** (default, reference implementation) | Node + SQLite, the code in this repo. It also runs directly on your machine with `npm start` ([quick start](METHOD.md#quick-start)), without the agent loop | Paste the line from [Use it](#use-it) into Muse; it builds your Space from [`BUILD.md`](BUILD.md) |
+| **Muse** (default, reference implementation) | Node + SQLite, the code in this repo. It also runs directly on your machine with `npm start` ([quick start](METHOD.md#quick-start)), without the agent loop | Paste the line from [Installation](#installation) into Muse; it builds your Space from [`BUILD.md`](BUILD.md) |
 | **Grok Bot + Grok Build** (tested) | Hosted Postgres, private Grok sign-in, and a Grok Bot routine for the daily morning refresh | Give Grok Bot this repo, with [`BUILD.md`](BUILD.md) + [`BUILD-GROK.md`](BUILD-GROK.md); [the prompt is ready to paste](BUILD-GROK.md#1-quickstart-one-prompt) |
 
 Other agents that can build from a spec and run scheduled tasks should be

@@ -60,7 +60,7 @@ Read it left to right: **you say what changed, Muse does the legwork
 everywhere it needs doing, writes down what changed and why, and reports
 back.** You never fill in a form or maintain the board by hand. The board
 is where you both meet — Muse keeps it current, you glance at it, and
-one tap on **Ask Muse** turns any item back into a conversation.
+one tap on [**Ask Muse**](README.md#usage) turns any item back into a conversation.
 
 Behind the scenes, once a day Muse also re-reads your calendars, email,
 and goals and reconciles the board against them — your own placements,
@@ -199,18 +199,6 @@ like conversation:
 
 *The board preview: items grouped by GTD list, with one item's
 timeline open — every change and its reason in a single list.*
-
-## Ask Muse buttons
-
-At the top of the board, next to the tab bar, a global **Ask Muse**
-button names the tab currently open — **Ask Muse — GTD lists**,
-**Ask Muse — Areas**, or **Ask Muse — Projects**. One tap copies a
-ready-to-send prompt naming that tab (and the active tag filter, when
-one is set) — `About my Muse Dash — GTD lists tab, I want to chat:` — so
-you paste it into chat and finish the sentence, and the conversation
-starts with the right context. In the Muse Space build, every item's
-detail view has its own **Ask Muse** button doing the same for one
-entry: `About my board item "Book dentist appointment", I want to update:`.
 
 ## Why an agent + GTD
 
