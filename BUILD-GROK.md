@@ -7,9 +7,8 @@ the changes in this file.**
 `BUILD.md` is written for Muse and stays the single source of truth: the
 data model, the actions, the UI, the seeding, and the refresh rules. This
 file covers only what differs on Grok, so there is no separate Grok branch
-to keep in step. Where the two disagree about hosting, storage, sign-in,
-scheduling, bulk seeding, or closing items from email, this file wins. On
-everything else, `BUILD.md` wins.
+to keep in step. Where the two disagree, this file wins. On anything it
+doesn't mention, follow `BUILD.md`.
 
 The code in this repo is the SQLite version. Postgres, the bulk-seed
 endpoint, dark mode, and the Ask Grok buttons are not in it: they are what
@@ -28,8 +27,10 @@ Read "Muse" as "Grok Bot", and "Space" as "app on Grok Build".
 
 Platform details here were checked against the
 [Grok Build Apps docs](https://docs.grok.com/build/agents-window/cloud-agent/apps)
-in December 2026. Those docs don't cover the **Open apps** permission, Grok
-Bot's Vault, or routine windows, so for these go by what the product shows.
+and Grok Bot's docs on the [Vault](https://docs.grok.com/grok-bot/vault) and
+[routines](https://docs.grok.com/grok-bot/skills-routines-and-automations)
+in December 2026. Those pages don't mention the **Open apps** permission or
+flexible routine windows, so for these go by what the product shows.
 If the product has moved on, follow it and keep the behavior.
 
 ## 1. Quickstart: one prompt
@@ -73,8 +74,8 @@ at startup, never fall back to an empty PGlite board.
 
 **What stays the same**: the seven tables, their column names, the list
 keys, the timeline entry types and wording, and every request and response
-in `server.js`. Only the inside of `db.js` changes, plus the one new
-endpoint in §4.
+in `server.js`. Only the inside of `db.js` changes, plus async handling in
+`server.js` and the one new endpoint in §4.
 
 ### Schema
 
@@ -106,20 +107,27 @@ deploy never drops, recreates, or reseeds tables.
 | `${col} IS ?` (in `moveItem`) | `${col} IS NOT DISTINCT FROM $1`. Plain `=` never matches items with no area or project |
 | `ORDER BY name` (tags) | `ORDER BY name COLLATE "C"`, for the same order on every database |
 
-Three things are easy to get wrong:
+Four things are easy to get wrong:
 
 - **Everything becomes async.** `await` every store call, and make the
   `wrap` helper in `server.js` await too. Otherwise errors escape it
-  instead of returning `400 {"error": "..."}`.
+  instead of returning `400 {"error": "..."}`. Turn `forEach` loops that
+  query into `for...of`: `forEach` doesn't wait, so its queries could run
+  after the commit.
 - **A transaction belongs to one connection.** `atomic` must hand its
   transaction client to every query inside it, `logEntry` included. A query
   sent through the pool runs outside the transaction, and then a change can
   land without its timeline entry.
 - **Writes can now overlap.** With SQLite, one process ran each write to
   completion. On Postgres, the UI and the routine can write at once and
-  corrupt the ordering. Start every write transaction with
-  `SELECT pg_advisory_xact_lock(1)`. For a board with one user, writing one
-  at a time costs nothing you would notice.
+  corrupt the ordering. Run every write in a transaction that starts with
+  `SELECT pg_advisory_xact_lock(1)`, including the ones `db.js` doesn't wrap
+  in `atomic`: `createArea`, `createProject`, `addNote`, and `setLabel`. For
+  a board with one user, writing one at a time costs nothing you would
+  notice.
+- **Reads can overlap writes.** `getState` runs many queries. Run them in
+  one `REPEATABLE READ, READ ONLY` transaction, or it can return half of a
+  change.
 
 ### Tests
 
@@ -160,10 +168,13 @@ curl -sS "$GTD_URL/api/state" \
   [Apps dashboard](https://grok.com/dashboard/shared-resources/apps/security/api-keys),
   with the **Open apps** permission and nothing more. A personal key opens
   every app its owner can open, not just this one.
-- **Keep it in Grok Bot's Vault**, as an environment secret named
-  `GTD_BOARD_API_KEY`. The user enters it there. Never put it in chat, the
-  repo, the app's code, a URL, or a timeline note. The app itself doesn't
-  need it.
+- **Keep it in Grok Bot's Vault.** Ask for it with the secure secret card,
+  and the user enters it there. On a Team Bot, add it under **Secrets**
+  instead, with the environment variable name `GTD_BOARD_API_KEY`. The docs
+  don't describe a variable name for a personal Bot's secrets, so confirm
+  that a call with the key works before you rely on it. Never put the key in
+  chat, the repo, the app's code, a URL, or a timeline note. The app itself
+  doesn't need it.
 - **It works only as a header**, not as a query parameter or cookie.
 - **A refused key looks like a redirect, not an error.** The platform sends
   the caller to the sign-in page. Don't follow redirects. Treat anything
@@ -198,11 +209,11 @@ whole board at once, so a first seed cannot stop halfway.
   "items": [
     {
       "headline": "Book dentist appointment",
-      "detail": "Due 2027-01-20",
+      "detail": "Six-month cleaning",
       "area": "Personal",
       "project": null,
       "gtd_list": "doing",
-      "date": "2027-01-14",
+      "date": "2027-01-20",
       "tags": ["needs-you"],
       "note": "Source: email. Reminder from the clinic."
     }
@@ -230,12 +241,15 @@ whole board at once, so a first seed cannot stop halfway.
   startup, it may do so only when that row is missing *and* the board is
   empty, so a restart never puts demo data over real data.
 - **It refuses to overwrite by accident.** If the board is already marked,
-  or holds any items other than your demo data, return `400` unless the
-  request says `"overwrite": true`.
+  or holds any items at all, return `400` unless the request says
+  `"overwrite": true`. Demo items count too: nothing tells them apart from
+  real ones once the user has edited them.
 - **Return** the new state, in the shape of `GET /api/state`.
 
-Express limits JSON bodies to 100 KB by default. Raise the limit for this
-route, or a large board will be refused.
+Express limits JSON bodies to 100 KB by default, so a large board would be
+refused. Register `express.json({ limit: '5mb' })` for this path *before* the
+global `express.json()` in `server.js`; after it, the global parser has
+already rejected the body. Return parser errors as JSON too.
 
 **This is the only call that can lose history.** Use it for the first seed,
 or when the user asks for a fresh start. Before any overwrite, save the
@@ -252,7 +266,8 @@ Reproduce `public/` as `BUILD.md` §4 describes, then make these changes.
   the background and the text color on every button, including the active
   tab, and on inputs, selects, and the item sheet. Replace any fixed `#fff`
   background with a variable, and check each text color against the
-  background it sits on. A starting point:
+  background it sits on. A starting point, replacing the existing `:root`
+  block, which is light only:
 
   ```css
   :root { color-scheme: light dark; --bg:#f7f7f5; --card:#fff; --ink:#1c1c1a;
@@ -267,7 +282,7 @@ Reproduce `public/` as `BUILD.md` §4 describes, then make these changes.
   ```
 
   `--accent` is for filled backgrounds, `--accent-text` for accent-colored
-  text.
+  text, such as the Ask button and `.note-dot`.
 - **Live search box.** Required, as in `BUILD.md` §4. Bind its listener once
   at startup, not on each render, and check on a phone that typing keeps
   the focus and the keyboard.
@@ -353,13 +368,13 @@ preview. Then check what is specific to Grok:
 
 - Open the app signed out → you get the sign-in page, not the board.
 - Call `/api/state` without a key → no board data. With the key → JSON.
-- Add an item, then publish again → the item and its timeline are still
+- Publish again after seeding → the items and their timelines are still
   there.
 - Send a patch with a valid date and an invalid `gtd_list` → `400`, the
   date is unchanged, and there is no new timeline entry.
 - Against real Postgres, create 20 items at the same time → 20 different
   `sort_order` values, and one `created` entry each. Use a separate test
-  database, or do it before you seed: items can't be deleted one by one.
+  database, never the real board: items can't be deleted.
 - Call `replace-board` with one bad date → `400`, and the board is
   unchanged. Call it on the seeded board without `overwrite` → `400` again.
 - Restart the app after seeding → the real board is still there, with no
@@ -373,7 +388,7 @@ preview. Then check what is specific to Grok:
 Then tell your user, in one short message: where the board is, that it is
 private to them, how to steer it, and whether the daily refresh is on.
 
-**Before unpublishing or overwriting the board**, save a copy of the data. Grok Build's docs say an
-unpublished app's database can't be recovered. `GET /api/state` holds the
-board, but not the timelines: fetch those per item from
-`/api/items/:id/timeline`.
+**Before unpublishing or overwriting the board**, save a copy of the data.
+Grok Build's docs say an unpublished app's database can't be recovered.
+`GET /api/state` holds the board, but not the timelines: fetch those per
+item from `/api/items/:id/timeline`.
