@@ -78,6 +78,15 @@ separate history.*
 logs every change with its reason. The rules, actions API, and data
 model live in [METHOD.md](METHOD.md).*
 
+## Four ways to use it 🎛️
+
+| Mode | How |
+|---|---|
+| 🖱️ **In the Space** | Operate the board directly: move, check off, search, + Add, open an item timeline |
+| 💬 **Ask Muse button** | Tap it, paste into chat, finish the sentence — the prompt already names the exact item and its state |
+| 🗣️ **Just say it in chat** | "Close the dentist item — booked." Muse finds the item by name and asks if it is ambiguous; fastest when the name is unique |
+| 🔄 **Background refresh** | Once a day Muse reconciles calendar, email, and goals against the board, logging every change with its reason |
+
 ## Why it works 💡
 
 1. **The agent maintains it, not you.** An agent that already reads your
