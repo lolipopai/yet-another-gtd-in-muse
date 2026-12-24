@@ -53,10 +53,8 @@ added.)*
 
 Six lists, nothing more:
 
-**Inbox → Doing → Sent → Delayed → Done → Archive**
+**Inbox → Doing → Sent (Waiting For) → Delayed → Done → Archive**
 
-*Sent* is the list classic GTD calls Waiting For, sharpened: handed
-off, waiting on someone else, out of your attention until it is due.
 The board opens on what needs you today — finished items are closed for
 you, with the reason logged, never pushed back as a review queue. Open
 it, and within about ten seconds you can say what today needs.
