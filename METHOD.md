@@ -158,17 +158,6 @@ flowchart LR
 The step-by-step decision charts Muse follows are in
 [`BUILD.md`](BUILD.md#6-set-up-the-daily-refresh).
 
-## Why an agent + GTD
-
-GTD works when the system is trusted, and it is trusted only while it is
-current. The capture-and-review discipline that keeps it current is exactly
-the part people drop when life gets busy. An agent that already reads your
-calendar and mail can carry that maintenance load: it notices the moved
-appointment, the unanswered email, the deadline creeping up, and keeps the board
-honest. You keep the part that should stay human — deciding what matters,
-what to drop, and what "done" means. The dashboard becomes the shared
-surface where the agent's bookkeeping and your judgment meet.
-
 ## The usability bar: worry-free, or it isn't working
 
 A board that opens as a wall — dozens of items "needing you", a review

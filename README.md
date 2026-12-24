@@ -56,12 +56,19 @@ separate history.*
 | Dates + move controls | Items carry dates; reorder, switch list/area, Mark done / Archive / Reopen on the board, each change logged |
 | Plain-language steering | "Move that to Sent", "close the dentist item — booked" — no forms, no manual sorting |
 
+![The daily refresh: sources, agent re-reads, reconcile, board](docs/readme-refresh.png)
+
+*Daily refresh: Muse re-reads your sources, reconciles the board, and
+logs every change with its reason. The rules, actions API, and data
+model live in [METHOD.md](METHOD.md).*
+
 ## Why it works
 
-1. **The agent maintains it, not you.** Capturing, filing, reviewing,
-   closing — the upkeep that kills every GTD system — is the agent's job.
-   It re-reads your calendar, email, and goals daily. The aim is a board
-   that stays true without a weekly review just to trust it again.
+1. **The agent maintains it, not you.** An agent that already reads your
+   calendar and mail can carry the capture-and-review load: it notices
+   the moved appointment, the unanswered email, the deadline creeping up,
+   and keeps the board honest. The aim is a board that stays true without
+   a weekly review just to trust it again.
 2. **Worry-free by design.** Finished items are closed for you, with the
    reason logged. A passed date alone never closes an item: if something
    can still be done, the agent raises it with you; if the event is
@@ -80,6 +87,9 @@ separate history.*
 5. **Explicit, and yours.** The rules are public and the six lists are
    yours to read and edit. The data lives inside Muse — that is the
    scope of this project.
+
+The board is the shared surface where the agent's bookkeeping and your
+judgment meet.
 
 ## Installation
 
@@ -119,14 +129,6 @@ Muse is the default, and what the rest of this README describes.
 Other agents that can build from a spec and run scheduled tasks should be
 able to follow the same pattern, but only these two setups have been
 tested end to end.
-
-## How it works
-
-![The daily refresh: sources, agent re-reads, reconcile, board](docs/readme-refresh.png)
-
-That is the whole method in two pictures — who does what (top), and how
-the board is kept current (above). The rules behind them, the
-actions API, and the data model live in **[METHOD.md](METHOD.md)**.
 
 ## Go deeper
 
