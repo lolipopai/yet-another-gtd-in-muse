@@ -16,6 +16,7 @@ const ENTRY_LABELS = {
 let state = null;
 let view = 'gtd';
 let tagFilter = null;
+let searchQuery = '';
 let openItemId = null;
 // Which groups are collapsed. Client-side view state only — expanded by
 // default, nothing persisted. expandedGroups records explicit expansions
@@ -392,7 +393,14 @@ async function refresh() {
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const closed = i => i.gtd_list === 'done' || i.gtd_list === 'archive';
-const visible = i => !tagFilter || i.tags.some(t => t.name === tagFilter);
+const matchesSearch = i => {
+  const q = searchQuery.trim().toLowerCase();
+  if (!q) return true;
+  const hay = [i.headline, i.detail, ...(i.tags || []).map(t => t.name)]
+    .filter(Boolean).join(' ').toLowerCase();
+  return q.split(/\s+/).every(term => hay.includes(term));
+};
+const visible = i => (!tagFilter || i.tags.some(t => t.name === tagFilter)) && matchesSearch(i);
 
 // Optional explanation typed in the drawer; rides on the next change's
 // timeline entry, then clears.
@@ -503,7 +511,9 @@ function projectSection(title, projects, sectionKey, defaultCollapsed, extraColu
 function render() {
   document.getElementById('counts').textContent =
     `${state.counts.open} open · ${state.counts.done} done · ${state.counts.archived} archived`;
-  document.querySelectorAll('#views button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  const searchInput = document.getElementById('search');
+if (searchInput) searchInput.addEventListener('input', () => { searchQuery = searchInput.value; render(); });
+document.querySelectorAll('#views button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
 
   const tf = document.getElementById('tag-filters');
   tf.innerHTML = '';

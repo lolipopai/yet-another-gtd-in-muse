@@ -79,7 +79,8 @@ reporting done. All you paste into Muse is one line:
 > https://github.com/lolipopai/yet-another-gtd-in-muse — follow the
 > repo's BUILD.md.
 
-Once built, updates are just conversation: "move that to Sent",
+The board has a search box and tag filter, so any item is a few
+keystrokes away. Once built, updates are just conversation: "move that to Sent",
 "add a note that the vendor replied", "close the dentist item — booked".
 
 Want to click around first? The

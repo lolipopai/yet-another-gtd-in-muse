@@ -85,7 +85,12 @@ Reproduce `public/` behavior:
 - **Three views, GTD first**: the board opens on GTD (Inbox, Doing, Sent,
   Delayed, Done, Archive — labels renameable via the ✎ on each group
   header), then Areas (grouped by life area), then Projects. What needs
-  doing leads; areas second. Plus a tag filter. Open items with no area
+  doing leads; areas second. Plus a tag filter and a **search box**
+  (required): one input above the board that filters items live across
+  every list and view, matching headline, detail, and tags
+  (case-insensitive; every word in the query must match). Search and the
+  tag filter combine; clearing the box restores the full board. Open
+  items with no area
   appear under "No area" in the Areas view, so none is hidden.
 - **Every group folds**: GTD-list, area, and project headers are
   collapse/expand toggles (chevron, name, count); state is client-side
@@ -399,6 +404,8 @@ Not decided yet. Use the default; don't invent an answer.
   new, reason attached.
 - Mark an item done → it leaves open counts, stays retrievable, and a
   refresh does not bring it back.
+- Type in the **search box** → only matching items show, across lists;
+  clear it → the full board returns.
 - Tap **Ask Muse** on an item → the clipboard holds the prompt naming
   that item.
 - Run the refresh once manually → no duplicates, no placement loss (items

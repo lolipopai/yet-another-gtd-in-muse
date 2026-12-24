@@ -304,6 +304,8 @@ as a Muse Space they are exposed as named actions Muse calls directly.
   which starts folded away so finished work doesn't compete for
   attention. Its header counts any items still open inside.
 - **Tags**: multiple free-form tags per item, with one-click tag filtering.
+- **Search**: one box filters items live across every list and view by
+  headline, detail, and tags; combines with the tag filter.
 - **One timeline per item**: every change — created, moved, date changed,
   tags changed, project assigned, done / archived / reopened — is a
   timestamped entry, and each change can carry a note explaining why. A
