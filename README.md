@@ -32,7 +32,7 @@ Paste this into Muse:
 > https://github.com/lolipopai/yet-another-gtd-in-muse — follow the
 > repo's BUILD.md.
 
-Want to click around first? [Live board preview](https://lolipopai.github.io/yet-another-gtd-in-muse/) — same UI, demo data, no agent loop.
+Want to click around first? [Live board preview](https://lolipopai.github.io/yet-another-gtd-in-muse/) — the board UI with demo data, no agent loop and no per-item Ask Muse (that button is in the Muse Space build).
 
 ## The board
 
@@ -60,7 +60,7 @@ separate history.*
 | Item timeline | Every change on the item itself, append-only — ask "why is this here?" and get an answer |
 | Search + tag filter | One box matches headline, detail, tags, Area, and Project; one-click tag filtering |
 | Collapsible + Add | Add an item directly on the board; drafts survive folding, duplicates are blocked |
-| Ask Muse buttons | Global per-tab and per-item buttons copy a context-ready prompt into chat |
+| Ask Muse buttons | Global per-tab button copies a context-ready prompt into chat; per-item button in the Muse Space build |
 | Foldable groups | GTD lists, Areas, and Projects fold down; Done projects start folded away |
 | Areas + Projects views | Same items grouped by life area or by multi-action project; Projects split Ongoing from Done & archived |
 | Dates + move controls | Items carry dates; reorder, switch list/area, Mark done / Archive / Reopen on the board, each change logged |
