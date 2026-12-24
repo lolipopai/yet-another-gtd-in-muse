@@ -24,31 +24,6 @@ loop is the product; the board is where you watch it happen. (Staged on
 the real board with demo data; the chat bubble and green highlight are
 added.)*
 
-## Why it works
-
-1. **The agent maintains it, not you.** Capturing, filing, reviewing,
-   closing — the upkeep that kills every GTD system — is the agent's job.
-   It re-reads your calendar, email, and goals daily. The aim is a board
-   that stays true without a weekly review just to trust it again.
-2. **Worry-free by design.** Finished items are closed for you, with the
-   reason logged. A passed date alone never closes an item: if something
-   can still be done, the agent raises it with you; if the event is
-   simply over, it is archived with the reason. The goal is that only a
-   handful of real decisions wait for you — needs-you is a budget to
-   stay under, not a headline number.
-3. **You steer in plain language.** "Move that to Sent", "close the
-   dentist item — booked". No forms, no manual sorting, no dragging
-   cards. The agent places new and woken items by due date and
-   importance and leaves your existing order alone; you only judge.
-4. **Nothing is lost, everything is auditable.** Two rules are in the
-   code: nothing can be deleted, and a refresh cannot reopen what is
-   closed. The rest — including "your placements win" — are instructions
-   the agent follows. Every change lands on the item's timeline with its
-   reason, so you can ask "why is this here?" and get an answer.
-5. **Explicit, and yours.** The rules are public and the six lists are
-   yours to read and edit. The data lives inside Muse — that is the
-   scope of this project.
-
 ## The board
 
 Six lists, nothing more:
@@ -78,6 +53,31 @@ separate history.*
 | Ask Muse buttons | Global per-tab and per-item buttons copy a context-ready prompt into chat |
 | Foldable groups | GTD lists, Areas, and Projects fold down; Done projects start folded away |
 | Plain-language steering | "Move that to Sent", "close the dentist item — booked" — no forms, no manual sorting |
+
+## Why it works
+
+1. **The agent maintains it, not you.** Capturing, filing, reviewing,
+   closing — the upkeep that kills every GTD system — is the agent's job.
+   It re-reads your calendar, email, and goals daily. The aim is a board
+   that stays true without a weekly review just to trust it again.
+2. **Worry-free by design.** Finished items are closed for you, with the
+   reason logged. A passed date alone never closes an item: if something
+   can still be done, the agent raises it with you; if the event is
+   simply over, it is archived with the reason. The goal is that only a
+   handful of real decisions wait for you — needs-you is a budget to
+   stay under, not a headline number.
+3. **You steer in plain language.** "Move that to Sent", "close the
+   dentist item — booked". No forms, no manual sorting, no dragging
+   cards. The agent places new and woken items by due date and
+   importance and leaves your existing order alone; you only judge.
+4. **Nothing is lost, everything is auditable.** Two rules are in the
+   code: nothing can be deleted, and a refresh cannot reopen what is
+   closed. The rest — including "your placements win" — are instructions
+   the agent follows. Every change lands on the item's timeline with its
+   reason, so you can ask "why is this here?" and get an answer.
+5. **Explicit, and yours.** The rules are public and the six lists are
+   yours to read and edit. The data lives inside Muse — that is the
+   scope of this project.
 
 ## Installation
 
