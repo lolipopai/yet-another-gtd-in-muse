@@ -18,8 +18,10 @@ app.get('/api/state', wrap(() => store.getState()));
 // stored on the timeline entry the change produces.
 app.post('/api/items', wrap(req => store.createItem(req.body)));
 app.patch('/api/items/:id', wrap(req => store.updateItem(+req.params.id, req.body)));
-// Daily-refresh path: logs a timeline entry only for a meaningful
-// change (date/area/GTD list/project); rewording alone writes nothing.
+// Daily-refresh path: logs a timeline entry only for a substantive
+// change (GTD list/date/next action/area/project); a summary rewrite
+// alone writes no entry, an empty date never overwrites an existing
+// one, and a date change needs a note citing its source (db.js).
 app.post('/api/items/:id/refresh', wrap(req => store.refreshItem(+req.params.id, req.body)));
 // Bulk auto-close: { headlines: [...], note } — finished commitments
 // move to Done instead of being carried forward or deleted. Returns the

@@ -388,8 +388,33 @@ const api = async (method, url, body) => {
 async function refresh() {
   state = await api('GET', '/api/state');
   render();
-  if (openItemId) loadTimeline(openItemId);
+  if (openItemId) await loadTimeline(openItemId);
 }
+
+// Stay fresh without a reload (issue #18): the agent and other tabs
+// change the board behind this page, so refetch the board — and the
+// open item's timeline/history, via refresh() — every 30s, and again
+// whenever the window regains focus or the tab becomes visible.
+// Background refetches never alert: a failure keeps the last board
+// and the next poll retries. They also skip while a select or the
+// date picker is being used, so a rebuild can't eat that edit;
+// text inputs live outside the rebuilt board/drawer fields and keep
+// their drafts across a refetch.
+let refetching = false;
+async function refetch() {
+  if (refetching || document.hidden) return;
+  const el = document.activeElement;
+  if (el && (el.tagName === 'SELECT' || el.type === 'date')) return;
+  refetching = true;
+  try { await refresh(); } catch { /* keep the last board */ }
+  finally { refetching = false; }
+}
+const refetchTimer = setInterval(refetch, 30000);
+refetchTimer?.unref?.(); // Node/jsdom tests; a browser returns a number
+window.addEventListener('focus', refetch);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refetch();
+});
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const closed = i => i.gtd_list === 'done' || i.gtd_list === 'archive';

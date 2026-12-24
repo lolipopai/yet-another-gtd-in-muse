@@ -235,21 +235,42 @@ function updateItem(id, patch) {
   return itemWithTags(db.prepare('SELECT * FROM items WHERE id = ?').get(id));
 }
 
-// Daily-refresh update for one item. Meaningful changes — date, area,
-// GTD list, project, and a substantive rewrite of `detail` — earn a
-// single 'refreshed' entry with the diff spelled out in its detail.
-// Wording that is unchanged in substance (normalized-equal) is not
-// even written back: the stored text stays verbatim. A refresh that
-// changes nothing meaningful writes no entry at all — silence means
-// nothing changed. Every entry a refresh writes carries a reason:
-// the caller's `note`, or an explicit marker when none was supplied,
-// so a missing reason is visible instead of silent. Closed
-// (done/archive) items are permanent: refresh leaves them untouched
-// and never resurrects them. Manual edits go through updateItem,
-// which still logs every exact change.
-// Two guards keep a refresh from losing an item: `status` accepts only
-// 'done' (a moot item is archived with gtd_list: 'archive'), and a refresh
-// may not leave an item in Delayed without the date that brings it back.
+// A refresh date must be copied from an explicit source, never inferred:
+// the caller's note has to cite that source ("Source: calendar …",
+// "Source: tracking …", or the item's own Due line / timeline for a wake).
+// A date change without such a citation keeps the old date — that is what
+// stops dates flapping between runs that read different sources, or none.
+const SOURCE_NOTE = /(source\s*:|\bcalendar\b|\btracking\b|\btracked\b|\bdue line\b|\btimeline\b)/i;
+const citesSource = note => SOURCE_NOTE.test(String(note ?? ''));
+
+// The one part of `detail` whose change is substantive on its own: an
+// explicit "Next:" / "Next action:" line. Rewriting the summary around
+// it is not a timeline event.
+function nextAction(detail) {
+  const m = String(detail ?? '').match(/^\s*next(?: action)?\s*[:\-]\s*(.+)$/im);
+  return m ? normalizeText(m[1]) : '';
+}
+
+// Daily-refresh update for one item. Substantive changes — GTD list,
+// date, next action, area, project — earn a single 'refreshed' entry
+// with the diff spelled out in its detail. A summary rewrite of
+// `detail` is stored but logs nothing: timelines record what changed
+// about the commitment, not how it was rephrased. Wording that is
+// unchanged in substance (normalized-equal) is not even written back:
+// the stored text stays verbatim. A refresh that changes nothing
+// substantive writes no entry at all — silence means nothing changed.
+// Every entry a refresh writes carries a reason: the caller's `note`,
+// or an explicit marker when none was supplied, so a missing reason is
+// visible instead of silent. Closed (done/archive) items are
+// permanent: refresh leaves them untouched and never resurrects them.
+// Manual edits go through updateItem, which still logs every exact
+// change (including clearing a date on purpose).
+// Guards keep a refresh from losing an item or its date: `status`
+// accepts only 'done' (a moot item is archived with
+// gtd_list: 'archive'); an empty date (null/'') never overwrites an
+// existing one; a date change without a note citing its source keeps
+// the old date; and a refresh may not leave an item in Delayed
+// without the date that brings it back.
 function refreshItem(id, patch) {
   const item = db.prepare('SELECT * FROM items WHERE id = ?').get(id);
   if (!item) throw new Error('item not found');
@@ -270,13 +291,20 @@ function refreshItem(id, patch) {
   if (patch.detail !== undefined &&
       normalizeText(patch.detail) !== normalizeText(item.detail)) {
     set('detail', patch.detail);
-    diffs.push('detail updated');
+    if (nextAction(patch.detail) !== nextAction(item.detail)) {
+      diffs.push('next action updated');
+    }
+    // Otherwise a summary rewrite: stored, but no timeline entry.
   }
+  // Empty never overwrites, and an uncited change keeps the old date;
+  // other fields in the same patch still apply.
+  let effectiveDate = item.date;
   if (patch.date !== undefined) {
     const date = checkDate(patch.date);
-    if (date !== item.date) {
+    if (date && date !== item.date && citesSource(patch.note)) {
       set('date', date);
-      diffs.push(`date ${item.date ?? 'none'} -> ${date ?? 'none'}`);
+      effectiveDate = date;
+      diffs.push(`date ${item.date ?? 'none'} -> ${date}`);
     }
   }
   if (patch.area_id !== undefined && patch.area_id !== item.area_id) {
@@ -296,8 +324,7 @@ function refreshItem(id, patch) {
     diffs.push(`moved to ${patch.gtd_list}`);
   }
   const nextList = patch.gtd_list ?? item.gtd_list;
-  const nextDate = patch.date !== undefined ? checkDate(patch.date) : item.date;
-  if (nextList === 'delayed' && !nextDate && (item.gtd_list !== 'delayed' || item.date)) {
+  if (nextList === 'delayed' && !effectiveDate && (item.gtd_list !== 'delayed' || item.date)) {
     throw new Error('a refresh cannot leave a Delayed item without a wake date');
   }
   if (!sets.length) return itemWithTags(item); // no change: no entry, no write
