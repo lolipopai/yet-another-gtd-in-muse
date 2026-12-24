@@ -19,6 +19,9 @@ async function boot(dir, fetchState, onRequest = () => {}) {
   const bind = searchBox.addEventListener;
   let searchListeners = 0;
   searchBox.addEventListener = function (...args) { searchListeners++; return bind.apply(this, args); };
+  const clearButton = window.document.getElementById('search-clear');
+  let clearListeners = 0;
+  clearButton.addEventListener = function (...args) { clearListeners++; return bind.apply(this, args); };
   // Expose the store/render hooks the tests drive directly, and count renders.
   window.eval(`${read(dir, 'app.js')}\n;let renders = 0;
     const realRender = render;
@@ -41,6 +44,7 @@ async function boot(dir, fetchState, onRequest = () => {}) {
       searchBox.dispatchEvent(new window.Event('input', { bubbles: true }));
     },
     searchListeners: () => searchListeners,
+    clearListeners: () => clearListeners,
   };
 }
 const settle = () => new Promise(r => setTimeout(r, 10));
@@ -214,8 +218,8 @@ test('the add form keeps its area on re-render, and works with no areas', async 
 test('search matches items containing every word, in any order or field', async () => {
   const { uis } = await bootBoth();
   for (const ui of uis) {
-    ui.search('kitchen');
-    assert.deepStrictEqual(ui.board(), ['Measure kitchen cabinets']);
+    ui.search('kitchen'); // headline, or the Kitchen remodel project
+    assert.deepStrictEqual(ui.board(), ['Measure kitchen cabinets', 'Get three contractor bids']);
     ui.search('  cabinets   measure ');
     assert.deepStrictEqual(ui.board(), ['Measure kitchen cabinets']);
     ui.search('kitchen errands'); // headline word + tag
@@ -278,4 +282,76 @@ test('typing renders once per keystroke and never re-binds the search box', asyn
     assert.strictEqual(ui.searchListeners(), 1);
     assert.deepStrictEqual(ui.board(), ['Fix leaky faucet']);
   }
+});
+
+test('the clear button shows only with a query, and clicking it restores the board', async () => {
+  const { uis } = await bootBoth();
+  for (const ui of uis) {
+    const clear = ui.$('#search-clear');
+    const input = ui.$('#search');
+    const full = ui.board();
+    assert.strictEqual(clear.getAttribute('aria-label'), 'Clear search');
+    assert.strictEqual(clear.hidden, true);
+    ui.search('faucet');
+    assert.strictEqual(clear.hidden, false);
+    assert.deepStrictEqual(ui.board(), ['Fix leaky faucet']);
+    clear.focus();
+    clear.click();
+    assert.strictEqual(input.value, '');
+    assert.strictEqual(clear.hidden, true);
+    assert.deepStrictEqual(ui.board(), full);
+    assert.strictEqual(ui.window.document.activeElement, input);
+    ui.search('faucet');
+    ui.search(''); // emptied by hand
+    assert.strictEqual(clear.hidden, true);
+  }
+});
+
+test('repeated typing and clearing renders once each and adds no listeners', async () => {
+  const { uis } = await bootBoth();
+  for (const ui of uis) {
+    const before = ui.app.renders();
+    for (let n = 1; n <= 5; n++) {
+      ui.search('faucet');
+      assert.strictEqual(ui.app.renders() - before, 2 * n - 1);
+      ui.$('#search-clear').click();
+      assert.strictEqual(ui.app.renders() - before, 2 * n);
+    }
+    assert.strictEqual(ui.searchListeners(), 1);
+    assert.strictEqual(ui.clearListeners(), 1);
+    assert.strictEqual(ui.$('#search-clear').onclick, null);
+  }
+});
+
+test('search finds items by Area name and by Project name', async () => {
+  const { uis } = await bootBoth();
+  for (const ui of uis) {
+    const { items, areas, projects } = ui.app.getState();
+    const area = areas.find(a => a.name === 'Home');
+    const project = projects.find(p => p.name === 'Kitchen remodel');
+    const names = list => [...list].map(i => i.headline).sort();
+    const inArea = names(items.filter(i => i.area_id === area.id));
+    const inProject = names(items.filter(i => i.project_id === project.id));
+    assert.ok(inArea.length > 0 && inArea.length < items.length);
+    assert.ok(inProject.length > 1);
+
+    ui.search('hOmE');
+    assert.deepStrictEqual(ui.board().sort(), inArea);
+    ui.search('remodel KITCHEN');
+    assert.deepStrictEqual(ui.board().sort(), inProject);
+    ui.search('remodel measure'); // project word + headline word
+    assert.deepStrictEqual(ui.board(), ['Measure kitchen cabinets']);
+  }
+});
+
+test('search copes with items whose area or project is missing', async () => {
+  const demo = await boot('docs');
+  const fixture = JSON.parse(JSON.stringify(demo.app.getState()));
+  Object.assign(fixture.items[0], { headline: 'Orphan one', area_id: null, project_id: null });
+  Object.assign(fixture.items[1], { headline: 'Orphan two', area_id: 9999, project_id: 9999 });
+  const ui = await boot('public', fixture);
+  ui.search('orphan');
+  assert.deepStrictEqual(ui.board().sort(), ['Orphan one', 'Orphan two']);
+  ui.search('undefined');
+  assert.deepStrictEqual(ui.board(), []);
 });

@@ -104,7 +104,10 @@ const closed = i => i.gtd_list === 'done' || i.gtd_list === 'archive';
 const matchesSearch = i => {
   const q = searchQuery.trim().toLowerCase();
   if (!q) return true;
-  const hay = [i.headline, i.detail, ...(i.tags || []).map(t => t.name)]
+  // An item with no area or project (or an unknown id) just adds no name.
+  const area = state.areas.find(a => a.id === i.area_id);
+  const project = state.projects.find(p => p.id === i.project_id);
+  const hay = [i.headline, i.detail, ...(i.tags || []).map(t => t.name), area?.name, project?.name]
     .filter(Boolean).join(' ').toLowerCase();
   return q.split(/\s+/).every(term => hay.includes(term));
 };
@@ -355,12 +358,18 @@ document.querySelectorAll('#views button').forEach(b => b.onclick = () => { view
 // Bound once here, not in render(): render() runs on every keystroke. Text
 // typed before the first load is applied by the render that follows it.
 const searchInput = document.getElementById('search');
-if (searchInput) {
-  searchInput.addEventListener('input', () => {
-    searchQuery = searchInput.value;
-    if (state) render();
-  });
+const searchClear = document.getElementById('search-clear');
+function applySearch() {
+  searchQuery = searchInput.value;
+  searchClear.hidden = !searchQuery;
+  if (state) render();
 }
+searchInput.addEventListener('input', applySearch);
+searchClear.addEventListener('click', () => {
+  searchInput.value = '';
+  searchInput.focus(); // before the button hides, so focus is never dropped
+  applySearch();
+});
 document.getElementById('ask-Muse').onclick = async e => {
   const btn = e.currentTarget;
   const ok = await copyPrompt(askPrompt());

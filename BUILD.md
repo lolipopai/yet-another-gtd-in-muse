@@ -87,11 +87,17 @@ Reproduce `public/` behavior:
   header), then Areas (grouped by life area), then Projects. What needs
   doing leads; areas second. Plus a tag filter and a **search box**
   (required): one input above the board that filters items live across
-  every list and view, matching headline, detail, and tags
-  (case-insensitive; every word in the query must match). Search and the
-  tag filter combine; clearing the box restores the full board. Open
-  items with no area
+  every list and view, matching headline, detail, tags, Area name, and
+  Project name (case-insensitive; every word in the query must match, in
+  any of those fields). Search and the tag filter combine; clearing the
+  box restores the full board. A **× clear button** ("Clear search")
+  shows only while the box has text; it empties the box, restores the
+  board, and returns focus to the input. Bind search listeners once at
+  startup, never inside the render function. Open items with no area
   appear under "No area" in the Areas view, so none is hidden.
+- **Buttons stay readable on iOS Safari**: every button sets an explicit
+  background and text color (plus `appearance: none`), so labels are
+  legible whether the device is in light or dark mode.
 - **Every group folds**: GTD-list, area, and project headers are
   collapse/expand toggles (chevron, name, count); state is client-side
   only. The ✎ rename button appears on GTD list headers only.
@@ -405,7 +411,8 @@ Not decided yet. Use the default; don't invent an answer.
 - Mark an item done → it leaves open counts, stays retrievable, and a
   refresh does not bring it back.
 - Type in the **search box** → only matching items show, across lists;
-  clear it → the full board returns.
+  tap its × → the full board returns. An Area or Project name finds that
+  area's or project's items.
 - Tap **Ask Muse** on an item → the clipboard holds the prompt naming
   that item.
 - Run the refresh once manually → no duplicates, no placement loss (items

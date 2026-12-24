@@ -1,11 +1,15 @@
-:root { --bg:#f7f7f5; --card:#fff; --ink:#1c1c1a; --muted:#6b6b66; --line:#e3e3de; --accent:#2563eb; }
+/* One light palette. color-scheme keeps form controls light when the device is
+   in dark mode, so native text colors never land on our light backgrounds. */
+:root { color-scheme:light; --bg:#f7f7f5; --card:#fff; --ink:#1c1c1a; --muted:#6b6b66; --line:#e3e3de; --accent:#2563eb; }
 * { box-sizing: border-box; }
 body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--ink); }
 header { display:flex; gap:16px; align-items:center; padding:14px 20px; flex-wrap:wrap; }
 header h1 { font-size:20px; margin:0; }
 #counts { color:var(--muted); font-size:13px; }
-nav button, button { font:inherit; cursor:pointer; border:1px solid var(--line); background:var(--card); border-radius:8px; padding:6px 12px; }
-nav button.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+/* iOS Safari gives buttons its own text color and chrome, so every button rule
+   sets both background-color and color, never relying on the default. */
+nav button, button { -webkit-appearance:none; appearance:none; font:inherit; cursor:pointer; border:1px solid var(--line); background-color:var(--card); color:var(--ink); border-radius:8px; padding:6px 12px; }
+nav button.active { background-color:var(--accent); color:#fff; border-color:var(--accent); }
 #filters, #add-bar { padding:0 20px 10px; display:flex; gap:12px; flex-wrap:wrap; align-items:center; font-size:13px; }
 #add-bar form { display:flex; gap:6px; }
 input, select, textarea { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:#fff; }
@@ -32,13 +36,20 @@ main { display:flex; gap:14px; padding:6px 20px 30px; overflow-x:auto; align-ite
 #d-timeline li { border-bottom:1px solid var(--line); padding:6px 0; }
 #d-timeline time { color:var(--muted); display:block; }
 #d-timeline .entry-note { margin-top:3px; padding:5px 8px; background:#eef2ff; border-radius:6px; color:#3730a3; }
-.column h2 .group-rename { padding:0 4px; border:none; background:none; font:inherit; color:inherit; cursor:pointer; opacity:.55; }
+.column h2 .group-rename { padding:0 4px; border:none; background-color:transparent; font:inherit; color:var(--muted); cursor:pointer; opacity:.8; }
 .column h2 .group-rename:hover { opacity:1; }
-.column h2 .group-toggle, .project-section > h2 .group-toggle { display:flex; align-items:center; gap:6px; flex:1; padding:0; border:none; background:none; font:inherit; color:inherit; text-transform:inherit; letter-spacing:inherit; text-align:left; cursor:pointer; }
+.column h2 .group-toggle, .project-section > h2 .group-toggle { display:flex; align-items:center; gap:6px; flex:1; padding:0; border:none; background-color:transparent; font:inherit; color:var(--muted); text-transform:inherit; letter-spacing:inherit; text-align:left; cursor:pointer; }
 .column h2 .chevron, .project-section > h2 .chevron { font-size:12px; }
 
 /* Projects view: Ongoing / Done sections stacked, columns in a row. */
 main.projects-view { flex-direction: column; }
 .project-section { width: 100%; }
 .project-columns { display:flex; gap:14px; overflow-x:auto; align-items:flex-start; }
-#search { min-width:200px; }
+/* Search box with its own clear button, in place of the native one that only
+   some browsers draw. */
+.search-box { position:relative; display:inline-flex; }
+#search { min-width:200px; padding-right:40px; }
+#search::-webkit-search-cancel-button { -webkit-appearance:none; appearance:none; display:none; }
+#search-clear { position:absolute; top:0; right:0; width:40px; height:100%; padding:0; border:none; background-color:transparent; color:var(--muted); font-size:18px; line-height:1; }
+#search-clear::after { content:""; position:absolute; inset:-6px 0; } /* taller tap target */
+#search-clear:hover { color:var(--ink); }
