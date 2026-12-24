@@ -158,30 +158,6 @@ flowchart LR
 The step-by-step decision charts Muse follows are in
 [`BUILD.md`](BUILD.md#6-set-up-the-daily-refresh).
 
-## Chat-driven updates
-
-The board is shared state between you and the agent, so updating it looks
-like conversation:
-
-> **You:** The dentist moved to next Thursday.
-> **Muse:** Done. Calendar moved, the board entry now shows the new
-> date, and the change is logged on the item with your reason attached.
-
-> **You:** I sent the vendor the quote request.
-> **Muse:** Logged. The item is now in Sent with a note recording
-> the send; I'll check for a reply on Wednesday and draft the follow-up
-> when it lands.
-
-> **You:** What's actually on my plate this week?
-> **Muse:** Three things need you: the contractor bids decision, the
-> vendor reply (waiting on their answer first), and the invoice check
-> on Friday. Everything else is waiting on other people.
-
-![Muse-Boosted GTD board with an item timeline open](docs/screenshot.png)
-
-*The board preview: items grouped by GTD list, with one item's
-timeline open — every change and its reason in a single list.*
-
 ## Why an agent + GTD
 
 GTD works when the system is trusted, and it is trusted only while it is
