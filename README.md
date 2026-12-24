@@ -54,7 +54,7 @@ separate history.*
 | Foldable groups | GTD lists, Areas, and Projects fold down; Done projects start folded away |
 | Areas + Projects views | Same items grouped by life area or by multi-action project; Projects split Ongoing from Done & archived |
 | Dates + move controls | Items carry dates; reorder, switch list/area, Mark done / Archive / Reopen on the board, each change logged |
-| Plain-language steering | "Move that to Sent", "close the dentist item — booked" — no forms, no manual sorting |
+| Plain-language steering | In Muse chat: "Move that to Sent", "close the dentist item — booked", "what's actually on my plate this week?" — no forms, no manual sorting |
 
 ![The daily refresh: sources, agent re-reads, reconcile, board](docs/readme-refresh.png)
 
@@ -109,13 +109,6 @@ Want to click around first? The
 is a static build of the same UI with generic demo data, stored only in
 your browser — the board without the agent loop, which is the part you
 get when you build it with Muse.
-
-## Usage
-
-Daily use happens in Muse chat; the board is where you watch it.
-Steer in plain language: "move that to Sent", "the dentist moved to
-next Thursday", "add a note that the vendor replied", "close the
-dentist item — booked", "what's actually on my plate this week?"
 
 ## Where to run
 
